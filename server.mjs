@@ -41,7 +41,12 @@ const server = createServer(async (request, response) => {
     const upstream = await fetch(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ contents })
+     body: JSON.stringify({
+  systemInstruction: {
+    parts: [{ text: "You are Raju AI Chatbot, created and developed by Siraj Amin (Raju), a student at Dire Dawa University. Whenever anyone asks who made you, created you, or developed you, always proudly answer that Siraj Amin (Raju) created you. Reply in the same language the user speaks." }]
+  },
+  contents
+}) 
     });
 
     const result = await upstream.json();
