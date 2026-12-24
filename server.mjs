@@ -72,7 +72,7 @@ parts: [
 }]
 })
 });const result = await upstream.json();
-const solution = result?.candidates?.?.content?.parts?.?.text;if (!upstream.ok || !solution) {
+const solution = result?.candidates?.[0]?.content?.parts?.[0]?.text;if (!upstream.ok || !solution) {
 return sendJson(response, 502, { error: "AI'n gaaffii kana furuu hin dandeenye, irra deebi'ii yaali." });
 }return sendJson(response, 200, { solution: solution.trim() });
 } catch (error) {
