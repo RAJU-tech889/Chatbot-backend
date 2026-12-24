@@ -48,6 +48,12 @@ async function readJson(request) {
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
+function buildGeminiUrl(modelName, key) {
+  const base = "https://googleapis.com";
+  const path = "/v1beta/models/" + encodeURIComponent(modelName) + ":generateContent";
+  return base + path + "?key=" + encodeURIComponent(key);
+}
+
 const server = createServer(async (request, response) => {
   if (request.method === "GET" && request.url === "/health") {
     return sendJson(response, 200, { ok: true, service: "Raju Study AI & Chatbot v2" });
@@ -101,9 +107,7 @@ Instructions:
       }
       parts.push({ text: userPrompt });
 
-      const apiUrl = "https://googleapis.com" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(apiKey);
-
-      const upstream = await fetch(apiUrl, {
+      const upstream = await fetch(buildGeminiUrl(model, apiKey), {
         method: "POST",
         headers: { "content-type": "application/json" },
         signal: AbortSignal.timeout(60000),
@@ -117,7 +121,8 @@ Instructions:
       const solution = result?.candidates?.[0]?.content?.parts?.[0]?.text;
 
       if (!upstream.ok || !solution) {
-        return sendJson(response, 502, { error: "AI'n gaaffii kana furuu hin dandeenye, irra deebi'ii yaali." });
+        console.error("Gemini error:", result);
+        return sendJson(response, 502, { error: result?.error?.message || "AI'n gaaffii kana furuu hin dandeenye, irra deebi'ii yaali." });
       }
 
       return sendJson(response, 200, { solution: solution.trim() });
@@ -144,9 +149,7 @@ Instructions:
         return { role: m.role === "assistant" ? "model" : "user", parts };
       });
 
-      const apiUrl = "https://googleapis.com" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(apiKey);
-
-      const upstream = await fetch(apiUrl, {
+      const upstream = await fetch(buildGeminiUrl(model, apiKey), {
         method: "POST",
         headers: { "content-type": "application/json" },
         signal: AbortSignal.timeout(60000),
@@ -164,7 +167,7 @@ Instructions:
       const reply = result?.candidates?.[0]?.content?.parts?.[0]?.text;
 
       if (!upstream.ok || !reply) {
-        return sendJson(response, 502, { error: "AI service unavailable." });
+        return sendJson(response, 502, { error: result?.error?.message || "AI service unavailable." });
       }
 
       return sendJson(response, 200, { reply: reply.trim() });
