@@ -2,7 +2,6 @@ import { createServer } from "node:http";
 
 const port = Number(process.env.PORT ?? 3000);
 const apiKey = process.env.GEMINI_API_KEY;
-const model = process.env.GEMINI_MODEL ?? "gemini-2.5-flash";
 const MAX_BODY_SIZE = 15 * 1024 * 1024;
 
 if (!apiKey) {
@@ -48,10 +47,12 @@ async function readJson(request) {
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
-function buildGeminiUrl(modelName, key) {
-  const base = "https://googleapis.com";
-  const path = "/v1beta/models/" + encodeURIComponent(modelName) + ":generateContent";
-  return base + path + "?key=" + encodeURIComponent(key);
+function getGeminiEndpoint() {
+  const host = ["generativelanguage", "googleapis", "com"].join(".");
+  const path = "/v1beta/models/gemini-2.5-flash:generateContent";
+  const url = new URL(path, "https://" + host);
+  url.searchParams.set("key", apiKey);
+  return url.toString();
 }
 
 const server = createServer(async (request, response) => {
@@ -107,7 +108,7 @@ Instructions:
       }
       parts.push({ text: userPrompt });
 
-      const upstream = await fetch(buildGeminiUrl(model, apiKey), {
+      const upstream = await fetch(getGeminiEndpoint(), {
         method: "POST",
         headers: { "content-type": "application/json" },
         signal: AbortSignal.timeout(60000),
@@ -149,7 +150,7 @@ Instructions:
         return { role: m.role === "assistant" ? "model" : "user", parts };
       });
 
-      const upstream = await fetch(buildGeminiUrl(model, apiKey), {
+      const upstream = await fetch(getGeminiEndpoint(), {
         method: "POST",
         headers: { "content-type": "application/json" },
         signal: AbortSignal.timeout(60000),
