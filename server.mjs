@@ -49,7 +49,7 @@ async function readJson(request) {
 
 function getGeminiEndpoint() {
   const host = ["generativelanguage", "googleapis", "com"].join(".");
-  const path = "/v1beta/models/gemini-2.5-flash:generateContent";
+  const path = "/v1beta/models/gemini-3.5-flash-lite:generateContent";
   const url = new URL(path, "https://" + host);
   url.searchParams.set("key", apiKey);
   return url.toString();
