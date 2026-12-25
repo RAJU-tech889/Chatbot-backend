@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 const port = Number(process.env.PORT ?? 3000);
 const apiKey = process.env.GEMINI_API_KEY;
 const adminKey = process.env.ADMIN_KEY ?? "raju2026admin";
-const MAX_BODY_SIZE = 55 * 1024 * 1024; // Hanga 55MB baata
+const MAX_BODY_SIZE = 55 * 1024 * 1024;
 
 if (!apiKey) {
   console.error("GEMINI_API_KEY is missing.");
@@ -14,7 +14,7 @@ let appConfig = {
   maintenance: false,
   announcement: ""
 };
-const chatLogs = [];
+const chatLogs = new Array();
 
 function addLog(type, subject, language, question, answer) {
   chatLogs.unshift({
@@ -53,7 +53,7 @@ function sendJson(response, status, value) {
 }
 
 async function readJson(request) {
-  const chunks = [];
+  const chunks = new Array();
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
@@ -75,7 +75,6 @@ function getGeminiEndpoint(modelName) {
   return url.toString();
 }
 
-// Faayiloota PDF gurguddaa (> 4MB) gara Gemini File API ol-fe'uuf
 async function uploadLargeFileToGemini(base64Data, mimeType) {
   const buffer = Buffer.from(base64Data, "base64");
   const host = ["generativelanguage", "googleapis", "com"].join(".");
@@ -108,7 +107,6 @@ const server = createServer(async (request, response) => {
     return sendJson(response, 200, appConfig);
   }
 
-  // FULL ADMIN CONTROL ENDPOINTS
   if (request.url.startsWith("/admin")) {
     const providedKey = request.headers["x-admin-key"];
     if (providedKey !== adminKey) {
@@ -129,7 +127,8 @@ const server = createServer(async (request, response) => {
       if (typeof body.announcement === "string") appConfig.announcement = body.announcement.trim();
       return sendJson(response, 200, { ok: true, config: appConfig });
     }
-if (request.method === "POST" && request.url === "/admin/clear-logs") {
+
+    if (request.method === "POST" && request.url === "/admin/clear-logs") {
       chatLogs.length = 0;
       return sendJson(response, 200, { ok: true });
     }
@@ -144,7 +143,6 @@ if (request.method === "POST" && request.url === "/admin/clear-logs") {
     return sendJson(response, 503, { error: "App is temporarily under maintenance by Admin (Siraj Amin)." });
   }
 
-  // NANO BANANA IMAGE GENERATION (/generate-image)
   if (request.method === "POST" && request.url.startsWith("/generate-image")) {
     try {
       const body = await readJson(request);
@@ -158,13 +156,14 @@ if (request.method === "POST" && request.url === "/admin/clear-logs") {
         headers: { "content-type": "application/json" },
         signal: AbortSignal.timeout(60000),
         body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ text: prompt }] }],
-          generationConfig: { responseModalities: ["TEXT", "IMAGE"] }
+          contents: new Array({ role: "user", parts: new Array({ text: prompt }) }),
+          generationConfig: { responseModalities: new Array("TEXT", "IMAGE") }
         })
       });
 
       const result = await upstream.json();
-      const parts = result?.candidates?.[0]?.content?.parts || [];
+      const firstCandidate = result?.candidates?.at(0);
+      const parts = firstCandidate?.content?.parts || new Array();
       let imageBase64 = null;
       let caption = "";
 
@@ -184,7 +183,6 @@ if (request.method === "POST" && request.url === "/admin/clear-logs") {
     }
   }
 
-  // FAST MULTIMODAL SOLVER (/solve - Supports Large PDFs up to 50MB + Google Search)
   if (request.method === "POST" && request.url.startsWith("/solve")) {
     try {
       const body = await readJson(request);
@@ -203,18 +201,17 @@ if (request.method === "POST" && request.url === "/admin/clear-logs") {
         return sendJson(response, 400, { error: "Please provide a question, image, PDF, or voice." });
       }
 
-      const systemPrompt = You are Raju Study AI (Raju AI Mode), a super-fast, intelligent academic tutor created by Siraj Amin (Raju), a Computer Science student at Dire Dawa University.
+      const systemPrompt = `You are Raju Study AI (Raju AI Mode), a super-fast, intelligent academic tutor created by Siraj Amin (Raju), a Computer Science student at Dire Dawa University.
 You help students across ALL subjects: Mathematics, Physics, Chemistry, Biology, Computer Science / Programming, Economics, Geography, History, and Languages.
 
 Instructions:
 - Language: Respond strictly in ${language}. If ${language} is Afaan Oromoo, use clear, natural, and educational Afaan Oromoo (keep key scientific/technical terms in English inside parentheses when helpful).
 - Subject focus: ${subject}.
-- Style: Be fast, direct, clear, and helpful like Google AI Mode. Do NOT use rigid repetitive template headers.;
+- Style: Be fast, direct, clear, and helpful like Google AI Mode. Do NOT use rigid repetitive template headers.`;
 
-      const parts = [];
+      const parts = new Array();
 
       if (imageBase64) {
-        // Yoo faayilli 4MB caale karaa Gemini File API erga (Ariifataa & PDF gurguddaa baata)
         if (imageBase64.length > 5 * 1024 * 1024) {
           const fileUri = await uploadLargeFileToGemini(imageBase64, mimeType);
           parts.push({ fileData: { mimeType, fileUri } });
@@ -226,9 +223,10 @@ Instructions:
       if (audioBase64) {
         parts.push({ inlineData: { mimeType: audioMimeType, data: audioBase64 } });
       }
-let userPrompt = questionText.trim() || "Analyze the attached image, audio, or PDF document and explain/solve it clearly step by step.";
+
+      let userPrompt = questionText.trim() || "Analyze the attached image, audio, or PDF document and explain/solve it clearly step by step.";
       if (previousContext) {
-        userPrompt = Previous Context:\n${previousContext}\n\nFollow-up Question:\n${userPrompt};
+        userPrompt = `Previous Context:\n${previousContext}\n\nFollow-up Question:\n${userPrompt}`;
       }
       parts.push({ text: userPrompt });
 
@@ -237,14 +235,15 @@ let userPrompt = questionText.trim() || "Analyze the attached image, audio, or P
         headers: { "content-type": "application/json" },
         signal: AbortSignal.timeout(90000),
         body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          tools: [{ googleSearch: {} }],
-          contents: [{ role: "user", parts }]
+          systemInstruction: { parts: new Array({ text: systemPrompt }) },
+          contents: new Array({ role: "user", parts })
         })
       });
 
       const result = await upstream.json();
-      const solution = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+      const firstCandidate = result?.candidates?.at(0);
+      const firstPart = firstCandidate?.content?.parts?.at(0);
+      const solution = firstPart?.text;
 
       if (!upstream.ok || !solution) {
         return sendJson(response, 502, { error: result?.error?.message || "AI could not process this request." });
@@ -252,7 +251,7 @@ let userPrompt = questionText.trim() || "Analyze the attached image, audio, or P
 
       const cleanSolution = solution.trim();
       const inputType = audioBase64 ? "Voice" : imageBase64 ? mimeType : "Text";
-      addLog(inputType, subject, language, questionText || [${inputType}], cleanSolution);
+      addLog(inputType, subject, language, questionText || `[${inputType}]`, cleanSolution);
 
       return sendJson(response, 200, { solution: cleanSolution });
     } catch (error) {
