@@ -2,11 +2,31 @@ import { createServer } from "node:http";
 
 const port = Number(process.env.PORT ?? 3000);
 const apiKey = process.env.GEMINI_API_KEY;
-const MAX_BODY_SIZE = 15 * 1024 * 1024;
+const adminKey = process.env.ADMIN_KEY ?? "raju2026admin";
+const MAX_BODY_SIZE = 55 * 1024 * 1024; // Hanga 55MB baata
 
 if (!apiKey) {
   console.error("GEMINI_API_KEY is missing.");
   process.exit(1);
+}
+
+let appConfig = {
+  maintenance: false,
+  announcement: ""
+};
+const chatLogs = [];
+
+function addLog(type, subject, language, question, answer) {
+  chatLogs.unshift({
+    id: Date.now().toString(),
+    time: new Date().toISOString(),
+    type,
+    subject,
+    language,
+    question: (question || "[Media/File]").slice(0, 350),
+    answer: (answer || "").slice(0, 800)
+  });
+  if (chatLogs.length > 200) chatLogs.pop();
 }
 
 const rateLimitMap = new Map();
@@ -20,7 +40,7 @@ function isRateLimited(ip) {
     record.count++;
   }
   rateLimitMap.set(ip, record);
-  return record.count > 30;
+  return record.count > 50;
 }
 
 function sendJson(response, status, value) {
@@ -38,7 +58,7 @@ async function readJson(request) {
   for await (const chunk of request) {
     size += chunk.length;
     if (size > MAX_BODY_SIZE) {
-      const err = new Error("Faayilli baay'ee guddaadha (Max 15MB).");
+      const err = new Error("File too large (Max 50MB).");
       err.status = 413;
       throw err;
     }
@@ -47,24 +67,124 @@ async function readJson(request) {
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
-function getGeminiEndpoint() {
+function getGeminiEndpoint(modelName) {
   const host = ["generativelanguage", "googleapis", "com"].join(".");
-  const path = "/v1beta/models/gemini-3.5-flash-lite:generateContent";
+  const path = "/v1beta/models/" + encodeURIComponent(modelName) + ":generateContent";
   const url = new URL(path, "https://" + host);
   url.searchParams.set("key", apiKey);
   return url.toString();
 }
 
+// Faayiloota PDF gurguddaa (> 4MB) gara Gemini File API ol-fe'uuf
+async function uploadLargeFileToGemini(base64Data, mimeType) {
+  const buffer = Buffer.from(base64Data, "base64");
+  const host = ["generativelanguage", "googleapis", "com"].join(".");
+  const uploadUrl = new URL("/upload/v1beta/files", "https://" + host);
+  uploadUrl.searchParams.set("key", apiKey);
+
+  const res = await fetch(uploadUrl.toString(), {
+    method: "POST",
+    headers: {
+      "X-Goog-Upload-Protocol": "raw",
+      "X-Goog-Upload-Command": "upload, finalize",
+      "Content-Type": mimeType
+    },
+    body: buffer
+  });
+
+  const data = await res.json();
+  if (!res.ok || !data?.file?.uri) {
+    throw new Error(data?.error?.message || "Large PDF upload failed.");
+  }
+  return data.file.uri;
+}
+
 const server = createServer(async (request, response) => {
   if (request.method === "GET" && request.url === "/health") {
-    return sendJson(response, 200, { ok: true, service: "Raju Study AI & Chatbot v2" });
+    return sendJson(response, 200, { ok: true, service: "Raju Study AI v4 Fast" });
+  }
+
+  if (request.method === "GET" && request.url === "/config") {
+    return sendJson(response, 200, appConfig);
+  }
+
+  // FULL ADMIN CONTROL ENDPOINTS
+  if (request.url.startsWith("/admin")) {
+    const providedKey = request.headers["x-admin-key"];
+    if (providedKey !== adminKey) {
+      return sendJson(response, 401, { error: "Unauthorized Admin Key." });
+    }
+
+    if (request.method === "GET" && request.url === "/admin/data") {
+      return sendJson(response, 200, {
+        config: appConfig,
+        totalLogs: chatLogs.length,
+        logs: chatLogs
+      });
+    }
+
+    if (request.method === "POST" && request.url === "/admin/config") {
+      const body = await readJson(request);
+      if (typeof body.maintenance === "boolean") appConfig.maintenance = body.maintenance;
+      if (typeof body.announcement === "string") appConfig.announcement = body.announcement.trim();
+      return sendJson(response, 200, { ok: true, config: appConfig });
+    }
+if (request.method === "POST" && request.url === "/admin/clear-logs") {
+      chatLogs.length = 0;
+      return sendJson(response, 200, { ok: true });
+    }
   }
 
   const clientIp = request.headers["x-forwarded-for"] || request.socket.remoteAddress;
   if (isRateLimited(clientIp)) {
-    return sendJson(response, 429, { error: "Gaaffii baay'ee ergiteetta, xinnoo eegii yaali." });
+    return sendJson(response, 429, { error: "Too many requests, please wait." });
   }
 
+  if (appConfig.maintenance) {
+    return sendJson(response, 503, { error: "App is temporarily under maintenance by Admin (Siraj Amin)." });
+  }
+
+  // NANO BANANA IMAGE GENERATION (/generate-image)
+  if (request.method === "POST" && request.url.startsWith("/generate-image")) {
+    try {
+      const body = await readJson(request);
+      const prompt = (body.prompt || "").trim();
+      if (!prompt) {
+        return sendJson(response, 400, { error: "Please enter an image prompt." });
+      }
+
+      const upstream = await fetch(getGeminiEndpoint("gemini-2.5-flash-image"), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        signal: AbortSignal.timeout(60000),
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: { responseModalities: ["TEXT", "IMAGE"] }
+        })
+      });
+
+      const result = await upstream.json();
+      const parts = result?.candidates?.[0]?.content?.parts || [];
+      let imageBase64 = null;
+      let caption = "";
+
+      for (const p of parts) {
+        if (p.inlineData?.data) imageBase64 = p.inlineData.data;
+        if (p.text) caption += p.text;
+      }
+
+      if (!upstream.ok || !imageBase64) {
+        return sendJson(response, 502, { error: result?.error?.message || "Image generation failed." });
+      }
+
+      addLog("NanoBanana", "Image Gen", "Visual", prompt, "[Generated Image]");
+      return sendJson(response, 200, { imageBase64, caption: caption.trim() });
+    } catch (error) {
+      return sendJson(response, error.status || 500, { error: error.message });
+    }
+  }
+
+  // FAST MULTIMODAL SOLVER (/solve - Supports Large PDFs up to 50MB + Google Search)
   if (request.method === "POST" && request.url.startsWith("/solve")) {
     try {
       const body = await readJson(request);
@@ -74,46 +194,51 @@ const server = createServer(async (request, response) => {
         audioBase64,
         audioMimeType = "audio/m4a",
         questionText = "",
-        subject = "Auto-Detect (Barnoota Hundaa)",
-        language = "Afaan Oromoo",
+        subject = "AI Mode",
+        language = "English",
         previousContext = ""
       } = body;
 
       if (!imageBase64 && !audioBase64 && !questionText.trim()) {
-        return sendJson(response, 400, { error: "Suuraa, sagalee, ykn barreeffama gaaffii ergi." });
+        return sendJson(response, 400, { error: "Please provide a question, image, PDF, or voice." });
       }
 
-      const systemPrompt = `You are Raju Study AI, an all-subject academic tutor and problem solver created by Siraj Amin (Raju), a Computer Science student at Dire Dawa University.
-You help students solve problems across ALL subjects: Mathematics, Physics, Chemistry, Biology, Computer Science / Programming, Economics, Geography, History, and Languages.
+      const systemPrompt = You are Raju Study AI (Raju AI Mode), a super-fast, intelligent academic tutor created by Siraj Amin (Raju), a Computer Science student at Dire Dawa University.
+You help students across ALL subjects: Mathematics, Physics, Chemistry, Biology, Computer Science / Programming, Economics, Geography, History, and Languages.
 
 Instructions:
-- Language: Respond strictly in ${language}. If ${language} is Afaan Oromoo, use clear, natural, and educational Afaan Oromoo (you may keep key technical/scientific terms in English inside parentheses for clarity).
+- Language: Respond strictly in ${language}. If ${language} is Afaan Oromoo, use clear, natural, and educational Afaan Oromoo (keep key scientific/technical terms in English inside parentheses when helpful).
 - Subject focus: ${subject}.
-- Structure your response clearly:
-  1. **Gosa Barnootaa & Gaaffii (Subject & Question):** Identify the subject and restate the question clearly.
-  2. **Ibsa & Tartiiba Furmaataa (Step-by-Step Explanation):** Show formulas, step-by-step calculations, or clear concepts.
-  3. **Deebii Xumuraa (Final Answer / Summary):** Give the final answer clearly.`;
+- Style: Be fast, direct, clear, and helpful like Google AI Mode. Do NOT use rigid repetitive template headers.;
 
       const parts = [];
+
       if (imageBase64) {
-        parts.push({ inlineData: { mimeType, data: imageBase64 } });
+        // Yoo faayilli 4MB caale karaa Gemini File API erga (Ariifataa & PDF gurguddaa baata)
+        if (imageBase64.length > 5 * 1024 * 1024) {
+          const fileUri = await uploadLargeFileToGemini(imageBase64, mimeType);
+          parts.push({ fileData: { mimeType, fileUri } });
+        } else {
+          parts.push({ inlineData: { mimeType, data: imageBase64 } });
+        }
       }
+
       if (audioBase64) {
         parts.push({ inlineData: { mimeType: audioMimeType, data: audioBase64 } });
       }
-
-      let userPrompt = questionText.trim() || "Gaaffii suuraa ykn sagalee kana keessa jiru gosa barnootaa isaa adda baasiitii tartiibaan naaf furi.";
+let userPrompt = questionText.trim() || "Analyze the attached image, audio, or PDF document and explain/solve it clearly step by step.";
       if (previousContext) {
-        userPrompt = `Previous Solution Context:\n${previousContext}\n\nStudent Follow-up Question:\n${userPrompt}`;
+        userPrompt = Previous Context:\n${previousContext}\n\nFollow-up Question:\n${userPrompt};
       }
       parts.push({ text: userPrompt });
 
-      const upstream = await fetch(getGeminiEndpoint(), {
+      const upstream = await fetch(getGeminiEndpoint("gemini-3.5-flash-lite"), {
         method: "POST",
         headers: { "content-type": "application/json" },
-        signal: AbortSignal.timeout(60000),
+        signal: AbortSignal.timeout(90000),
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemPrompt }] },
+          tools: [{ googleSearch: {} }],
           contents: [{ role: "user", parts }]
         })
       });
@@ -122,56 +247,14 @@ Instructions:
       const solution = result?.candidates?.[0]?.content?.parts?.[0]?.text;
 
       if (!upstream.ok || !solution) {
-        console.error("Gemini error:", result);
-        return sendJson(response, 502, { error: result?.error?.message || "AI'n gaaffii kana furuu hin dandeenye, irra deebi'ii yaali." });
+        return sendJson(response, 502, { error: result?.error?.message || "AI could not process this request." });
       }
 
-      return sendJson(response, 200, { solution: solution.trim() });
-    } catch (error) {
-      return sendJson(response, error.status || 500, { error: error.message });
-    }
-  }
+      const cleanSolution = solution.trim();
+      const inputType = audioBase64 ? "Voice" : imageBase64 ? mimeType : "Text";
+      addLog(inputType, subject, language, questionText || [${inputType}], cleanSolution);
 
-  if (request.method === "POST" && request.url.startsWith("/chat")) {
-    try {
-      const body = await readJson(request);
-      if (!Array.isArray(body?.messages) || body.messages.length === 0) {
-        return sendJson(response, 400, { error: "Invalid messages." });
-      }
-
-      const contents = body.messages.map((m) => {
-        const parts = [];
-        if (m.file?.data && m.file?.mimeType) {
-          parts.push({ inlineData: { mimeType: m.file.mimeType, data: m.file.data } });
-        }
-        if (m.content?.trim()) {
-          parts.push({ text: m.content.trim() });
-        }
-        return { role: m.role === "assistant" ? "model" : "user", parts };
-      });
-
-      const upstream = await fetch(getGeminiEndpoint(), {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        signal: AbortSignal.timeout(60000),
-        body: JSON.stringify({
-          systemInstruction: {
-            parts: [{
-              text: "You are Raju AI Chatbot, created and developed by Siraj Amin (Raju), a Computer Science student at Dire Dawa University. Whenever anyone asks who made you, created you, or developed you, always proudly answer that Siraj Amin (Raju) created you. Reply in the same language the user speaks."
-            }]
-          },
-          contents
-        })
-      });
-
-      const result = await upstream.json();
-      const reply = result?.candidates?.[0]?.content?.parts?.[0]?.text;
-
-      if (!upstream.ok || !reply) {
-        return sendJson(response, 502, { error: result?.error?.message || "AI service unavailable." });
-      }
-
-      return sendJson(response, 200, { reply: reply.trim() });
+      return sendJson(response, 200, { solution: cleanSolution });
     } catch (error) {
       return sendJson(response, error.status || 500, { error: error.message });
     }
@@ -181,5 +264,5 @@ Instructions:
 });
 
 server.listen(port, "0.0.0.0", () => {
-  console.log("Raju Study AI & Chatbot server listening on port " + port);
+  console.log("Raju Study AI v4 Fast server listening on port " + port);
 });
