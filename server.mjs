@@ -29,13 +29,29 @@ let localMatches = [
     status: "LIVE",
     timeOrMinute: "68'",
     venue: "DDU Main Pitch",
-    videoUrl: "" // Linkii YouTube Live ykn Stream asitti taa'a
+    videoUrl: ""
   }
 ];
 
-let worldLeagueIds = ["4328", "4335", "4332", "4480", "4429"];
-let knockouts = [];
-let playerStats = [];
+// Liigota Addunyaa: Premier League (4328), La Liga (4335), Serie A (4332), UCL (4480)
+const WORLD_LEAGUES = [
+  { id: "4328", season: "2026-2027" },
+  { id: "4335", season: "2026-2027" },
+  { id: "4332", season: "2026-2027" },
+  { id: "4480", season: "2026-2027" }
+];
+
+let knockouts = [
+  { id: "k1", round: "QUARTERS", team1: "Management", score1: 4, team2: "Journalism", score2: 1 },
+  { id: "k2", round: "SEMIS", team1: "Management", score1: 3, team2: "Bio Statistics", score2: 0 },
+  { id: "k3", round: "FINAL", team1: "Management", score1: 0, team2: "COTM", score2: 2 }
+];
+
+let playerStats = [
+  { id: "p1", rank: 1, name: "Babi", team: "Management", position: "MID", goals: 7, assists: 3 },
+  { id: "p2", rank: 2, name: "Yishak B.", team: "Electrical Eng", position: "FWD", goals: 7, assists: 2 }
+];
+
 let newsList = [
   {
     id: "n1",
@@ -48,8 +64,8 @@ let newsList = [
 
 app.get('/api/matches', async (req, res) => {
   try {
-    const requests = worldLeagueIds.map(id =>
-      fetch("https://thesportsdb.com" + id)
+    const requests = WORLD_LEAGUES.map(item =>
+      fetch("https://WWW.thesportsdb.com" + "/api/v1/json/3/eventsseason.php?id=" + item.id + "&s=" + item.season)
         .then(r => r.json())
         .catch(() => ({ events: [] }))
     );
@@ -59,7 +75,8 @@ app.get('/api/matches', async (req, res) => {
 
     results.forEach(data => {
       if (data && data.events) {
-        const formatted = data.events.slice(0, 6).map(event => ({
+        // Taphoota dhiyoo (fuulduraa fi kan xumuraman) 5 filadhu
+        const recentOrUpcoming = data.events.slice(-5).map(event => ({
           id: "world_" + event.idEvent,
           leagueName: event.strLeague || "World Football",
           isLocal: false,
@@ -67,14 +84,14 @@ app.get('/api/matches', async (req, res) => {
           awayTeam: event.strAwayTeam,
           homeLogo: event.strHomeTeamBadge || "",
           awayLogo: event.strAwayTeamBadge || "",
-          homeScore: event.intHomeScore ? parseInt(event.intHomeScore) : 0,
-          awayScore: event.intAwayScore ? parseInt(event.intAwayScore) : 0,
+          homeScore: event.intHomeScore !== null ? parseInt(event.intHomeScore) : 0,
+          awayScore: event.intAwayScore !== null ? parseInt(event.intAwayScore) : 0,
           status: event.strStatus === "Match Finished" ? "FT" : "UPCOMING",
-          timeOrMinute: event.strTime ? event.strTime.substring(0, 5) : "TBD",
+          timeOrMinute: event.dateEvent || "TBD",
           venue: event.strVenue || "",
           videoUrl: event.strVideo || ""
         }));
-        worldMatches = [...worldMatches, ...formatted];
+        worldMatches = [...worldMatches, ...recentOrUpcoming];
       }
     });
 
@@ -108,7 +125,6 @@ app.delete('/api/matches/:id', verifyAdmin, (req, res) => {
   localMatches = localMatches.filter(m => m.id !== req.params.id);
   res.json({ message: "Deleted" });
 });
-
 app.post('/api/knockouts', verifyAdmin, (req, res) => {
   const item = { id: "k_" + Date.now(), ...req.body };
   knockouts.push(item);
