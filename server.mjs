@@ -26,15 +26,25 @@ let localMatches = [
     awayLogo: "",
     homeScore: 0,
     awayScore: 2,
-    status: "FT",
-    timeOrMinute: "FT",
-    venue: "DDU Main Pitch"
+    status: "LIVE",
+    timeOrMinute: "68'",
+    venue: "DDU Main Pitch",
+    videoUrl: "" // Linkii YouTube Live ykn Stream asitti taa'a
   }
 ];
 
 let worldLeagueIds = ["4328", "4335", "4332", "4480", "4429"];
 let knockouts = [];
 let playerStats = [];
+let newsList = [
+  {
+    id: "n1",
+    title: "DDU Super Cup Final!",
+    body: "Taphni xumuraa Management fi COTM gidduutti sa'aatii 9:00 irratti ni gaggeeffama.",
+    imageUrl: "",
+    date: "Har'a"
+  }
+];
 
 app.get('/api/matches', async (req, res) => {
   try {
@@ -61,7 +71,8 @@ app.get('/api/matches', async (req, res) => {
           awayScore: event.intAwayScore ? parseInt(event.intAwayScore) : 0,
           status: event.strStatus === "Match Finished" ? "FT" : "UPCOMING",
           timeOrMinute: event.strTime ? event.strTime.substring(0, 5) : "TBD",
-          venue: event.strVenue || ""
+          venue: event.strVenue || "",
+          videoUrl: event.strVideo || ""
         }));
         worldMatches = [...worldMatches, ...formatted];
       }
@@ -75,6 +86,7 @@ app.get('/api/matches', async (req, res) => {
 
 app.get('/api/knockouts', (req, res) => res.json(knockouts));
 app.get('/api/stats', (req, res) => res.json(playerStats));
+app.get('/api/news', (req, res) => res.json(newsList));
 
 app.post('/api/matches', verifyAdmin, (req, res) => {
   const newMatch = { id: "local_" + Date.now(), ...req.body };
@@ -107,6 +119,12 @@ app.post('/api/stats', verifyAdmin, (req, res) => {
   const player = { id: "p_" + Date.now(), ...req.body };
   playerStats.push(player);
   res.status(201).json(player);
+});
+
+app.post('/api/news', verifyAdmin, (req, res) => {
+  const item = { id: "n_" + Date.now(), ...req.body };
+  newsList.unshift(item);
+  res.status(201).json(item);
 });
 
 const PORT = process.env.PORT || 3000;
