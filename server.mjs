@@ -1,267 +1,145 @@
-import { createServer } from "node:http";
+import express from 'express';
+import cors from 'cors';
 
-const port = Number(process.env.PORT ?? 3000);
-const apiKey = process.env.GEMINI_API_KEY;
-const adminKey = process.env.ADMIN_KEY ?? "raju2026admin";
-const MAX_BODY_SIZE = 55 * 1024 * 1024;
+const app = express();
+app.use(cors());
+app.use(express.json());
 
-if (!apiKey) {
-  console.error("GEMINI_API_KEY is missing.");
-  process.exit(1);
+// Iccitii Admin (Render Environment Variables keessatti ADMIN_SECRET kaa'uu dandeessa)
+const ADMIN_SECRET = process.env.ADMIN_SECRET || "SIRAJ2026";
+
+// Middleware: Admin qofti akka jijjiiru to'achuuf
+function verifyAdmin(req, res, next) {
+  const key = req.headers['x-admin-key'];
+  if (key !== ADMIN_SECRET) {
+    return res.status(403).json({ message: "Hayyama hin qabdu! (Invalid Admin Key)" });
+  }
+  next();
 }
 
-let appConfig = {
-  maintenance: false,
-  announcement: ""
-};
-const chatLogs = new Array();
+// 1. Daataa Tapha Naannoo (Local Games)
+let localMatches = [
+  {
+    id: "local_1",
+    leagueName: "DDU Super Cup",
+    isLocal: true,
+    homeTeam: "Management",
+    awayTeam: "COTM",
+    homeLogo: "",
+    awayLogo: "",
+    homeScore: 0,
+    awayScore: 2,
+    status: "FT",
+    timeOrMinute: "FT",
+    venue: "DDU Main Pitch"
+  }
+];
 
-function addLog(type, subject, language, question, answer) {
-  chatLogs.unshift({
-    id: Date.now().toString(),
-    time: new Date().toISOString(),
-    type,
-    subject,
-    language,
-    question: (question || "[Media/File]").slice(0, 350),
-    answer: (answer || "").slice(0, 800)
-  });
-  if (chatLogs.length > 200) chatLogs.pop();
-}
+// 2. Liigota Addunyaa (Ati dabaluu fi haquu dandeessa)
+let worldLeagueIds = ["4328", "4335", "4332", "4480", "4429"];
 
-const rateLimitMap = new Map();
-function isRateLimited(ip) {
-  const now = Date.now();
-  const record = rateLimitMap.get(ip) || { count: 0, startTime: now };
-  if (now - record.startTime > 60000) {
-    record.count = 1;
-    record.startTime = now;
+// 3. Knockouts & Stats
+let knockouts = [];
+let playerStats = [];
+
+// --- PUBLIC ENDPOINTS (Namni hunduu ilaaluu danda'a) ---
+app.get('/api/matches', async (req, res) => {
+  try {
+    const requests = worldLeagueIds.map(id =>
+      fetch(https://thesportsdb.com{id})
+        .then(r => r.json())
+        .catch(() => ({ events: [] }))
+    );
+
+    const results = await Promise.all(requests);
+    let worldMatches = [];
+
+    results.forEach(data => {
+      if (data && data.events) {
+        const formatted = data.events.slice(0, 6).map(event => ({
+          id: "world_" + event.idEvent,
+          leagueName: event.strLeague || "World Football",
+          isLocal: false,
+          homeTeam: event.strHomeTeam,
+          awayTeam: event.strAwayTeam,
+          homeLogo: event.strHomeTeamBadge || "",
+          awayLogo: event.strAwayTeamBadge || "",
+          homeScore: event.intHomeScore ? parseInt(event.intHomeScore) : 0,
+          awayScore: event.intAwayScore ? parseInt(event.intAwayScore) : 0,
+          status: event.strStatus === "Match Finished" ? "FT" : "UPCOMING",
+          timeOrMinute: event.strTime ? event.strTime.substring(0, 5) : "TBD",
+          venue: event.strVenue || ""
+        }));
+        worldMatches = [...worldMatches, ...formatted];
+      }
+    });
+
+    res.json([...localMatches, ...worldMatches]);
+  } catch (error) {
+    res.json(localMatches);
+  }
+});
+
+app.get('/api/knockouts', (req, res) => res.json(knockouts));
+app.get('/api/stats', (req, res) => res.json(playerStats));
+
+// --- ADMIN ENDPOINTS (Admin Key qofti kan to'atu) ---
+
+// Tapha haaraa dabaluu
+app.post('/api/matches', verifyAdmin, (req, res) => {
+  const newMatch = { id: "local_" + Date.now(), ...req.body };
+  localMatches.unshift(newMatch);
+  res.status(201).json(newMatch);
+});
+
+// Goolii fi daqiiqaa taphaa jijjiiruu (Live Update)
+app.put('/api/matches/:id', verifyAdmin, (req, res) => {
+  const index = localMatches.findIndex(m => m.id === req.params.id);
+  if (index !== -1) {
+    localMatches[index] = { ...localMatches[index], ...req.body };
+    res.json(localMatches[index]);
   } else {
-    record.count++;
+    res.status(404).json({ message: "Taphni hin argamne" });
   }
-  rateLimitMap.set(ip, record);
-  return record.count > 50;
-}
-
-function sendJson(response, status, value) {
-  response.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store",
-    "x-content-type-options": "nosniff"
-  });
-  response.end(JSON.stringify(value));
-}
-
-async function readJson(request) {
-  const chunks = new Array();
-  let size = 0;
-  for await (const chunk of request) {
-    size += chunk.length;
-    if (size > MAX_BODY_SIZE) {
-      const err = new Error("File too large (Max 50MB).");
-      err.status = 413;
-      throw err;
-    }
-    chunks.push(chunk);
-  }
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
-}
-
-function getGeminiEndpoint(modelName) {
-  const host = ["generativelanguage", "googleapis", "com"].join(".");
-  const path = "/v1beta/models/" + encodeURIComponent(modelName) + ":generateContent";
-  const url = new URL(path, "https://" + host);
-  url.searchParams.set("key", apiKey);
-  return url.toString();
-}
-
-async function uploadLargeFileToGemini(base64Data, mimeType) {
-  const buffer = Buffer.from(base64Data, "base64");
-  const host = ["generativelanguage", "googleapis", "com"].join(".");
-  const uploadUrl = new URL("/upload/v1beta/files", "https://" + host);
-  uploadUrl.searchParams.set("key", apiKey);
-
-  const res = await fetch(uploadUrl.toString(), {
-    method: "POST",
-    headers: {
-      "X-Goog-Upload-Protocol": "raw",
-      "X-Goog-Upload-Command": "upload, finalize",
-      "Content-Type": mimeType
-    },
-    body: buffer
-  });
-
-  const data = await res.json();
-  if (!res.ok || !data?.file?.uri) {
-    throw new Error(data?.error?.message || "Large PDF upload failed.");
-  }
-  return data.file.uri;
-}
-
-const server = createServer(async (request, response) => {
-  if (request.method === "GET" && request.url === "/health") {
-    return sendJson(response, 200, { ok: true, service: "Raju Study AI v4 Fast" });
-  }
-
-  if (request.method === "GET" && request.url === "/config") {
-    return sendJson(response, 200, appConfig);
-  }
-
-  if (request.url.startsWith("/admin")) {
-    const providedKey = request.headers["x-admin-key"];
-    if (providedKey !== adminKey) {
-      return sendJson(response, 401, { error: "Unauthorized Admin Key." });
-    }
-
-    if (request.method === "GET" && request.url === "/admin/data") {
-      return sendJson(response, 200, {
-        config: appConfig,
-        totalLogs: chatLogs.length,
-        logs: chatLogs
-      });
-    }
-
-    if (request.method === "POST" && request.url === "/admin/config") {
-      const body = await readJson(request);
-      if (typeof body.maintenance === "boolean") appConfig.maintenance = body.maintenance;
-      if (typeof body.announcement === "string") appConfig.announcement = body.announcement.trim();
-      return sendJson(response, 200, { ok: true, config: appConfig });
-    }
-
-    if (request.method === "POST" && request.url === "/admin/clear-logs") {
-      chatLogs.length = 0;
-      return sendJson(response, 200, { ok: true });
-    }
-  }
-
-  const clientIp = request.headers["x-forwarded-for"] || request.socket.remoteAddress;
-  if (isRateLimited(clientIp)) {
-    return sendJson(response, 429, { error: "Too many requests, please wait." });
-  }
-
-  if (appConfig.maintenance) {
-    return sendJson(response, 503, { error: "App is temporarily under maintenance by Admin (Siraj Amin)." });
-  }
-
-  if (request.method === "POST" && request.url.startsWith("/generate-image")) {
-    try {
-      const body = await readJson(request);
-      const prompt = (body.prompt || "").trim();
-      if (!prompt) {
-        return sendJson(response, 400, { error: "Please enter an image prompt." });
-      }
-
-      const upstream = await fetch(getGeminiEndpoint("gemini-2.5-flash-image"), {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        signal: AbortSignal.timeout(60000),
-        body: JSON.stringify({
-          contents: new Array({ role: "user", parts: new Array({ text: prompt }) }),
-          generationConfig: { responseModalities: new Array("TEXT", "IMAGE") }
-        })
-      });
-
-      const result = await upstream.json();
-      const firstCandidate = result?.candidates?.at(0);
-      const parts = firstCandidate?.content?.parts || new Array();
-      let imageBase64 = null;
-      let caption = "";
-
-      for (const p of parts) {
-        if (p.inlineData?.data) imageBase64 = p.inlineData.data;
-        if (p.text) caption += p.text;
-      }
-
-      if (!upstream.ok || !imageBase64) {
-        return sendJson(response, 502, { error: result?.error?.message || "Image generation failed." });
-      }
-
-      addLog("NanoBanana", "Image Gen", "Visual", prompt, "[Generated Image]");
-      return sendJson(response, 200, { imageBase64, caption: caption.trim() });
-    } catch (error) {
-      return sendJson(response, error.status || 500, { error: error.message });
-    }
-  }
-
-  if (request.method === "POST" && request.url.startsWith("/solve")) {
-    try {
-      const body = await readJson(request);
-      const {
-        imageBase64,
-        mimeType = "image/jpeg",
-        audioBase64,
-        audioMimeType = "audio/m4a",
-        questionText = "",
-        subject = "AI Mode",
-        language = "English",
-        previousContext = ""
-      } = body;
-
-      if (!imageBase64 && !audioBase64 && !questionText.trim()) {
-        return sendJson(response, 400, { error: "Please provide a question, image, PDF, or voice." });
-      }
-
-      const systemPrompt = `You are Raju Study AI (Raju AI Mode), a super-fast, intelligent academic tutor created by Siraj Amin (Raju), a Computer Science student at Dire Dawa University.
-You help students across ALL subjects: Mathematics, Physics, Chemistry, Biology, Computer Science / Programming, Economics, Geography, History, and Languages.
-
-Instructions:
-- Language: Respond strictly in ${language}. If ${language} is Afaan Oromoo, use clear, natural, and educational Afaan Oromoo (keep key scientific/technical terms in English inside parentheses when helpful).
-- Subject focus: ${subject}.
-- Style: Be fast, direct, clear, and helpful like Google AI Mode. Do NOT use rigid repetitive template headers.`;
-
-      const parts = new Array();
-
-      if (imageBase64) {
-        if (imageBase64.length > 5 * 1024 * 1024) {
-          const fileUri = await uploadLargeFileToGemini(imageBase64, mimeType);
-          parts.push({ fileData: { mimeType, fileUri } });
-        } else {
-          parts.push({ inlineData: { mimeType, data: imageBase64 } });
-        }
-      }
-
-      if (audioBase64) {
-        parts.push({ inlineData: { mimeType: audioMimeType, data: audioBase64 } });
-      }
-
-      let userPrompt = questionText.trim() || "Analyze the attached image, audio, or PDF document and explain/solve it clearly step by step.";
-      if (previousContext) {
-        userPrompt = `Previous Context:\n${previousContext}\n\nFollow-up Question:\n${userPrompt}`;
-      }
-      parts.push({ text: userPrompt });
-
-      const upstream = await fetch(getGeminiEndpoint("gemini-3.5-flash-lite"), {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        signal: AbortSignal.timeout(90000),
-        body: JSON.stringify({
-          systemInstruction: { parts: new Array({ text: systemPrompt }) },
-          contents: new Array({ role: "user", parts })
-        })
-      });
-
-      const result = await upstream.json();
-      const firstCandidate = result?.candidates?.at(0);
-      const firstPart = firstCandidate?.content?.parts?.at(0);
-      const solution = firstPart?.text;
-
-      if (!upstream.ok || !solution) {
-        return sendJson(response, 502, { error: result?.error?.message || "AI could not process this request." });
-      }
-
-      const cleanSolution = solution.trim();
-      const inputType = audioBase64 ? "Voice" : imageBase64 ? mimeType : "Text";
-      addLog(inputType, subject, language, questionText || `[${inputType}]`, cleanSolution);
-
-      return sendJson(response, 200, { solution: cleanSolution });
-    } catch (error) {
-      return sendJson(response, error.status || 500, { error: error.message });
-    }
-  }
-
-  return sendJson(response, 404, { error: "Not found." });
 });
 
-server.listen(port, "0.0.0.0", () => {
-  console.log("Raju Study AI v4 Fast server listening on port " + port);
+// Tapha haquu (Delete)
+app.delete('/api/matches/:id', verifyAdmin, (req, res) => {
+  localMatches = localMatches.filter(m => m.id !== req.params.id);
+  res.json({ message: "Haqameera" });
 });
+
+// Liigii addunyaa haaraa ID isaatiin dabaluu
+app.post('/api/leagues', verifyAdmin, (req, res) => {
+  const { leagueId } = req.body;
+  if (leagueId && !worldLeagueIds.includes(leagueId)) {
+    worldLeagueIds.push(leagueId);
+  }
+  res.json({ worldLeagueIds });
+});
+
+// Knockout dabaluu & haquu
+app.post('/api/knockouts', verifyAdmin, (req, res) => {
+  const item = { id: "k_" + Date.now(), ...req.body };
+  knockouts.push(item);
+  res.status(201).json(item);
+});
+
+app.delete('/api/knockouts/:id', verifyAdmin, (req, res) => {
+  knockouts = knockouts.filter(k => k.id !== req.params.id);
+  res.json({ message: "Haqameera" });
+});
+// Stats dabaluu & haquu
+app.post('/api/stats', verifyAdmin, (req, res) => {
+  const player = { id: "p_" + Date.now(), ...req.body };
+  playerStats.push(player);
+  res.status(201).json(player);
+});
+
+app.delete('/api/stats/:id', verifyAdmin, (req, res) => {
+  playerStats = playerStats.filter(p => p.id !== req.params.id);
+  res.json({ message: "Haqameera" });
+});
+
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => console.log(Server running on port ${PORT}));
