@@ -16,11 +16,21 @@ function verifyAdmin(req, res, next) {
 }
 
 let localMatches = [];
-let streamOverrides = {};
-let tvChannels = [];
 let knockouts = [];
 let playerStats = [];
 let newsList = [];
+
+// Gabatee Sadarkaa Ethiopian Premier League (Default + Admin Editable)
+let ethiopianStandings = [
+  { leagueName: "Ethiopian Premier League", rank: 1, teamName: "St. George", teamLogo: "", played: 12, wins: 8, gd: 14, points: 27 },
+  { leagueName: "Ethiopian Premier League", rank: 2, teamName: "Fasil Kenema", teamLogo: "", played: 12, wins: 7, gd: 10, points: 24 },
+  { leagueName: "Ethiopian Premier League", rank: 3, teamName: "Dire Dawa City", teamLogo: "", played: 12, wins: 6, gd: 7, points: 22 },
+  { leagueName: "Ethiopian Premier League", rank: 4, teamName: "Ethiopian Coffee", teamLogo: "", played: 12, wins: 6, gd: 5, points: 21 },
+  { leagueName: "Ethiopian Premier League", rank: 5, teamName: "Adama City", teamLogo: "", played: 12, wins: 5, gd: 3, points: 18 },
+  { leagueName: "Ethiopian Premier League", rank: 6, teamName: "Bahir Dar Kenema", teamLogo: "", played: 12, wins: 5, gd: 2, points: 18 },
+  { leagueName: "Ethiopian Premier League", rank: 7, teamName: "Hawassa City", teamLogo: "", played: 12, wins: 4, gd: 0, points: 15 },
+  { leagueName: "Ethiopian Premier League", rank: 8, teamName: "Mekelakeya", teamLogo: "", played: 12, wins: 3, gd: -2, points: 13 }
+];
 
 const ESPN_LEAGUES = [
   { slug: "eng.1", name: "Premier League" },
@@ -46,13 +56,9 @@ function formatMatchTiming(isoDateStr, status, shortDetail) {
     const endTime = endObj.toLocaleTimeString("en-US", optsTime);
     const matchDate = startObj.toLocaleDateString("en-GB", optsDate);
 
-    if (status === "LIVE") {
-      return "LIVE (" + shortDetail + ") • Ends ~" + endTime;
-    } else if (status === "FT") {
-      return "FT • Ended " + endTime + " (" + matchDate + ")";
-    } else {
-      return startTime + " - " + endTime + " • " + matchDate;
-    }
+    if (status === "LIVE") return "LIVE (" + shortDetail + ") • Ends ~" + endTime;
+    if (status === "FT") return "FT • Ended " + endTime + " (" + matchDate + ")";
+    return startTime + " - " + endTime + " • " + matchDate;
   } catch (e) {
     return shortDetail || "TBD";
   }
@@ -78,12 +84,20 @@ app.get('/api/matches', async (req, res) => {
             if (state === "in") status = "LIVE";
             else if (state === "post") status = "FT";
 
-            const matchId = "world_" + ev.id;
+            // Extract Match Events (Goals & Red Cards)
+            const details = (comp && comp.details) || [];
+            const eventsSummary = details.map(d => {
+              const min = d.clock?.displayValue || "";
+              const player = d.athletesInvolved?.[0]?.displayName || "Goal";
+              const icon = d.redCard ? "🟥" : d.yellowCard ? "🟨" : "⚽";
+              return `${icon} ${min} ${player}`;
+            }).join("\n");
+
             const detail = (ev.status && ev.status.type && ev.status.type.shortDetail) || "TBD";
             const timingText = formatMatchTiming(ev.date, status, detail);
 
             return {
-              id: matchId,
+              id: "world_" + ev.id,
               leagueName: lg.name,
               isLocal: false,
               homeTeam: (home && home.team && home.team.shortDisplayName) || "Home",
@@ -95,7 +109,7 @@ app.get('/api/matches', async (req, res) => {
               status: status,
               timeOrMinute: timingText,
               venue: (comp && comp.venue && comp.venue.fullName) || "",
-              videoUrl: streamOverrides[matchId] || ""
+              videoUrl: eventsSummary
             };
           });
         })
@@ -114,19 +128,6 @@ app.get('/api/matches', async (req, res) => {
   } catch (error) {
     res.json(localMatches);
   }
-});
-
-app.get('/api/channels', (req, res) => res.json(tvChannels));
-
-app.post('/api/channels', verifyAdmin, (req, res) => {
-  const ch = { id: "ch_" + Date.now(), ...req.body };
-  tvChannels.push(ch);
-  res.status(201).json(ch);
-});
-
-app.delete('/api/channels/:id', verifyAdmin, (req, res) => {
-  tvChannels = tvChannels.filter(c => c.id !== req.params.id);
-  res.json({ message: "Channel deleted" });
 });
 
 app.get('/api/standings', async (req, res) => {
@@ -163,15 +164,12 @@ app.get('/api/standings', async (req, res) => {
         .catch(() => []);
     });
     const allStandings = (await Promise.all(requests)).flat();
-    res.json(allStandings);
+    res.json([...ethiopianStandings, ...allStandings]);
   } catch (e) {
-    res.json([]);
+    res.json(ethiopianStandings);
   }
 });
 
-app.get('/api/knockouts', (req, res) => res.json(knockouts));
-app.get('/api/stats', (req, res) => res.json(playerStats));
-app.get('/api/news', (req, res) => res.json(newsList));
 app.get('/api/transfers', async (req, res) => {
   try {
     const host = ["site", "api", "espn", "com"].join(".");
@@ -194,6 +192,9 @@ app.get('/api/transfers', async (req, res) => {
   }
 });
 
+app.get('/api/knockouts', (req, res) => res.json(knockouts));
+app.get('/api/stats', (req, res) => res.json(playerStats));
+app.get('/api/news', (req, res) => res.json(newsList));
 
 app.post('/api/matches', verifyAdmin, (req, res) => {
   const newMatch = { id: "local_" + Date.now(), isLocal: true, ...req.body };
@@ -202,12 +203,7 @@ app.post('/api/matches', verifyAdmin, (req, res) => {
 });
 
 app.put('/api/matches/:id', verifyAdmin, (req, res) => {
-  const matchId = req.params.id;
-  if (matchId.startsWith("world_")) {
-    streamOverrides[matchId] = req.body.videoUrl || "";
-    return res.json({ id: matchId, videoUrl: streamOverrides[matchId] });
-  }
-  const index = localMatches.findIndex(m => m.id === matchId);
+  const index = localMatches.findIndex(m => m.id === req.params.id);
   if (index !== -1) {
     localMatches[index] = { ...localMatches[index], ...req.body };
     res.json(localMatches[index]);
@@ -217,12 +213,7 @@ app.put('/api/matches/:id', verifyAdmin, (req, res) => {
 });
 
 app.delete('/api/matches/:id', verifyAdmin, (req, res) => {
-  const matchId = req.params.id;
-  if (matchId.startsWith("world_")) {
-    delete streamOverrides[matchId];
-    return res.json({ message: "Stream removed" });
-  }
-  localMatches = localMatches.filter(m => m.id !== matchId);
+  localMatches = localMatches.filter(m => m.id !== req.params.id);
   res.json({ message: "Deleted" });
 });
 
@@ -245,7 +236,7 @@ app.post('/api/news', verifyAdmin, (req, res) => {
 });
 
 app.get('/', (req, res) => {
-  res.send("LiveScoreCup Live Stream & Score Server Active!");
+  res.send("LiveScoreCup Official Score, Standings & Match Center Server Active!");
 });
 
 const PORT = process.env.PORT || 3000;
