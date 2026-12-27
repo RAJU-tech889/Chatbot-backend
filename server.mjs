@@ -89,6 +89,46 @@ app.get('/api/matches', async (req, res) => {
 app.get('/api/knockouts', (req, res) => res.json(knockouts));
 app.get('/api/stats', (req, res) => res.json(playerStats));
 app.get('/api/news', (req, res) => res.json(newsList));
+app.get('/api/standings', async (req, res) => {
+  const leagues = [
+    { slug: "eng.1", name: "Premier League" },
+    { slug: "esp.1", name: "La Liga" },
+    { slug: "ita.1", name: "Serie A" },
+    { slug: "ger.1", name: "Bundesliga" },
+    { slug: "fra.1", name: "Ligue 1" }
+  ];
+  try {
+    const requests = leagues.map(lg => {
+      const host = ["site", "api", "espn", "com"].join(".");
+      const path = ["apis", "v2", "sports", "soccer", lg.slug, "standings"].join("/");
+      const url = "https://" + host + "/" + path;
+      return fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } })
+        .then(r => r.json())
+        .then(data => {
+          const entries = data?.children?.[0]?.standings?.entries || [];
+          return entries.map((item, idx) => {
+            const getStat = name => item.stats?.find(s => s.name === name)?.value ?? 0;
+            return {
+              leagueName: lg.name,
+              rank: idx + 1,
+              teamName: item.team?.shortDisplayName || item.team?.name || "Team",
+              teamLogo: item.team?.logos?.[0]?.href || "",
+              played: Math.round(getStat("gamesPlayed")),
+              wins: Math.round(getStat("wins")),
+              gd: Math.round(getStat("pointDifferential")),
+              points: Math.round(getStat("points"))
+            };
+          });
+        })
+        .catch(() => []);
+    });
+    const allStandings = (await Promise.all(requests)).flat();
+    res.json(allStandings);
+  } catch (e) {
+    res.json([]);
+  }
+});
+
 
 app.post('/api/matches', verifyAdmin, (req, res) => {
   const newMatch = { id: "local_" + Date.now(), isLocal: true, ...req.body };
