@@ -55,66 +55,53 @@ let newsList = [
   }
 ];
 
-function getDateString(offsetDays) {
-  const d = new Date();
-  d.setDate(d.getDate() + offsetDays);
-  return d.toISOString().split('T')[0];
-}
-
-function formatEvent(event) {
-  const hasScore = event.intHomeScore !== null && event.intHomeScore !== "";
-  const isLive = event.strStatus && (event.strStatus.includes("H") || event.strStatus === "LIVE" || event.strStatus === "HT");
-  let status = "UPCOMING";
-  if (isLive) status = "LIVE";
-  else if (event.strStatus === "Match Finished" || hasScore) status = "FT";
-
-  return {
-    id: "world_" + event.idEvent,
-    leagueName: event.strLeague || "World Football",
-    isLocal: false,
-    homeTeam: event.strHomeTeam || "Home",
-    awayTeam: event.strAwayTeam || "Away",
-    homeLogo: event.strHomeTeamBadge || "",
-    awayLogo: event.strAwayTeamBadge || "",
-    homeScore: hasScore ? parseInt(event.intHomeScore) : 0,
-    awayScore: hasScore ? parseInt(event.intAwayScore) : 0,
-    status: status,
-    timeOrMinute: isLive ? (event.strProgress || "LIVE") : (event.strTime ? event.strTime.substring(0, 5) : (event.dateEvent || "TBD")),
-    venue: event.strVenue || "",
-    videoUrl: event.strVideo || ""
-  };
-}
+// Liigota Addunyaa Shanan (ESPN API - 100% Bilisa & Yeroo Hunda Hojjata)
+const ESPN_LEAGUES = [
+  { slug: "eng.1", name: "Premier League" },
+  { slug: "uefa.champions", name: "UEFA Champions League" },
+  { slug: "esp.1", name: "La Liga" },
+  { slug: "eng.league_cup", name: "Carabao Cup" },
+  { slug: "ita.1", name: "Serie A" }
+];
 
 app.get('/api/matches', async (req, res) => {
   try {
-    const today = getDateString(0);
-    const tomorrow = getDateString(1);
-    const leagueIds = ["4328", "4480", "4335", "4570", "4332"];
+    const requests = ESPN_LEAGUES.map(lg =>
+      fetch("https://espn.com" + lg.slug + "/scoreboard")
+        .then(r => r.json())
+        .then(data => {
+          if (!data || !Array.isArray(data.events)) return [];
+          return data.events.slice(0, 6).map(ev => {
+            const comp = ev.competitions && ev.competitions[0];
+            const home = comp && comp.competitors && comp.competitors.find(c => c.homeAway === "home");
+            const away = comp && comp.competitors && comp.competitors.find(c => c.homeAway === "away");
+            const state = ev.status && ev.status.type && ev.status.type.state;
+            let status = "UPCOMING";
+            if (state === "in") status = "LIVE";
+            else if (state === "post") status = "FT";
 
-    const urls = [
-      "https://thesportsdb.com" + today + "&s=Soccer",
-      "https://thesportsdb.com" + tomorrow + "&s=Soccer",
-      ...leagueIds.map(id => "https://thesportsdb.com" + id)
-    ];
-
-    const responses = await Promise.all(
-      urls.map(u => fetch(u).then(r => r.json()).catch(() => ({ events: [] })))
+            return {
+              id: "world_" + ev.id,
+              leagueName: lg.name,
+              isLocal: false,
+              homeTeam: (home && home.team && home.team.shortDisplayName) || "Home",
+              awayTeam: (away && away.team && away.team.shortDisplayName) || "Away",
+              homeLogo: (home && home.team && home.team.logo) || "",
+              awayLogo: (away && away.team && away.team.logo) || "",
+              homeScore: home && home.score ? parseInt(home.score) : 0,
+              awayScore: away && away.score ? parseInt(away.score) : 0,
+              status: status,
+              timeOrMinute: (ev.status && ev.status.type && ev.status.type.shortDetail) || "TBD",
+              venue: (comp && comp.venue && comp.venue.fullName) || "",
+              videoUrl: ""
+            };
+          });
+        })
+        .catch(() => [])
     );
 
-    const seenIds = new Set();
-    let worldMatches = [];
-
-    responses.forEach(data => {
-      if (data && Array.isArray(data.events)) {
-        data.events.slice(0, 8).forEach(ev => {
-          if (ev.idEvent && !seenIds.has(ev.idEvent)) {
-            seenIds.add(ev.idEvent);
-            worldMatches.push(formatEvent(ev));
-          }
-        });
-      }
-    });
-
+    const results = await Promise.all(requests);
+    const worldMatches = results.flat();
     res.json([...localMatches, ...worldMatches]);
   } catch (error) {
     res.json(localMatches);
@@ -124,7 +111,6 @@ app.get('/api/matches', async (req, res) => {
 app.get('/api/knockouts', (req, res) => res.json(knockouts));
 app.get('/api/stats', (req, res) => res.json(playerStats));
 app.get('/api/news', (req, res) => res.json(newsList));
-
 app.post('/api/matches', verifyAdmin, (req, res) => {
   const newMatch = { id: "local_" + Date.now(), ...req.body };
   localMatches.unshift(newMatch);
@@ -165,7 +151,7 @@ app.post('/api/news', verifyAdmin, (req, res) => {
 });
 
 app.get('/', (req, res) => {
-  res.send("LiveScoreCup Server Active!");
+  res.send("LiveScoreCup ESPN Live Server Active!");
 });
 
 const PORT = process.env.PORT || 3000;
