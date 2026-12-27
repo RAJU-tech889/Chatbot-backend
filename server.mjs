@@ -32,6 +32,30 @@ const ESPN_LEAGUES = [
   { slug: "fifa.worldq.caf", name: "CAF / Africa" }
 ];
 
+function formatMatchTiming(isoDateStr, status, shortDetail) {
+  if (!isoDateStr) return shortDetail || "TBD";
+  try {
+    const startObj = new Date(isoDateStr);
+    const endObj = new Date(startObj.getTime() + 115 * 60000); // +1h 55m (Taphni yeroo itti xumuramu)
+    const optsTime = { timeZone: "Africa/Addis_Ababa", hour: "2-digit", minute: "2-digit", hour12: true };
+    const optsDate = { timeZone: "Africa/Addis_Ababa", day: "2-digit", month: "short" };
+
+    const startTime = startObj.toLocaleTimeString("en-US", optsTime);
+    const endTime = endObj.toLocaleTimeString("en-US", optsTime);
+    const matchDate = startObj.toLocaleDateString("en-GB", optsDate);
+
+    if (status === "LIVE") {
+      return "LIVE (" + shortDetail + ") • Ends ~" + endTime;
+    } else if (status === "FT") {
+      return "FT • Ended " + endTime + " (" + matchDate + ")";
+    } else {
+      return startTime + " - " + endTime + " • " + matchDate;
+    }
+  } catch (e) {
+    return shortDetail || "TBD";
+  }
+}
+
 app.get('/api/matches', async (req, res) => {
   try {
     const requests = ESPN_LEAGUES.map(lg => {
@@ -52,6 +76,9 @@ app.get('/api/matches', async (req, res) => {
             if (state === "in") status = "LIVE";
             else if (state === "post") status = "FT";
 
+            const detail = (ev.status && ev.status.type && ev.status.type.shortDetail) || "TBD";
+            const timingText = formatMatchTiming(ev.date, status, detail);
+
             return {
               id: "world_" + ev.id,
               leagueName: lg.name,
@@ -63,7 +90,7 @@ app.get('/api/matches', async (req, res) => {
               homeScore: home && home.score ? parseInt(home.score) : 0,
               awayScore: away && away.score ? parseInt(away.score) : 0,
               status: status,
-              timeOrMinute: (ev.status && ev.status.type && ev.status.type.shortDetail) || "TBD",
+              timeOrMinute: timingText,
               venue: (comp && comp.venue && comp.venue.fullName) || "",
               videoUrl: ""
             };
@@ -86,9 +113,6 @@ app.get('/api/matches', async (req, res) => {
   }
 });
 
-app.get('/api/knockouts', (req, res) => res.json(knockouts));
-app.get('/api/stats', (req, res) => res.json(playerStats));
-app.get('/api/news', (req, res) => res.json(newsList));
 app.get('/api/standings', async (req, res) => {
   const leagues = [
     { slug: "eng.1", name: "Premier League" },
@@ -129,6 +153,9 @@ app.get('/api/standings', async (req, res) => {
   }
 });
 
+app.get('/api/knockouts', (req, res) => res.json(knockouts));
+app.get('/api/stats', (req, res) => res.json(playerStats));
+app.get('/api/news', (req, res) => res.json(newsList));
 
 app.post('/api/matches', verifyAdmin, (req, res) => {
   const newMatch = { id: "local_" + Date.now(), isLocal: true, ...req.body };
