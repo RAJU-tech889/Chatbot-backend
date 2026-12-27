@@ -19,6 +19,8 @@ let localMatches = [];
 let knockouts = [];
 let playerStats = [];
 let newsList = [];
+let tvChannels = []; // Chaanaalota TV ati yeroo tokko galchitu qabata
+
 
 const ESPN_LEAGUES = [
   { slug: "eng.1", name: "Premier League" },
@@ -55,6 +57,19 @@ function formatMatchTiming(isoDateStr, status, shortDetail) {
     return shortDetail || "TBD";
   }
 }
+app.get('/api/channels', (req, res) => res.json(tvChannels));
+
+app.post('/api/channels', verifyAdmin, (req, res) => {
+  const ch = { id: "ch_" + Date.now(), ...req.body };
+  tvChannels.push(ch);
+  res.status(201).json(ch);
+});
+
+app.delete('/api/channels/:id', verifyAdmin, (req, res) => {
+  tvChannels = tvChannels.filter(c => c.id !== req.params.id);
+  res.json({ message: "Channel deleted" });
+});
+
 
 app.get('/api/matches', async (req, res) => {
   try {
