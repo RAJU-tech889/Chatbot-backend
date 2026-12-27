@@ -16,9 +16,28 @@ function verifyAdmin(req, res, next) {
 }
 
 let localMatches = [];
-let knockouts = [];
-let playerStats = [];
 let customNews = [];
+
+// 1. Knockout Stage (Quarters & Semis — field hunda waliin)
+let knockouts = [
+  { id: "k1", round: "QUARTER-FINAL 1", stage: "QUARTERS", homeTeam: "Real Madrid", awayTeam: "Arsenal", homeScore: 2, awayScore: 1, status: "FT" },
+  { id: "k2", round: "QUARTER-FINAL 2", stage: "QUARTERS", homeTeam: "Man City", awayTeam: "Bayern Munich", homeScore: 1, awayScore: 1, status: "LIVE" },
+  { id: "k3", round: "QUARTER-FINAL 3", stage: "QUARTERS", homeTeam: "Barcelona", awayTeam: "Inter Milan", homeScore: 3, awayScore: 2, status: "FT" },
+  { id: "k4", round: "QUARTER-FINAL 4", stage: "QUARTERS", homeTeam: "Liverpool", awayTeam: "PSG", homeScore: 0, awayScore: 0, status: "UPCOMING" },
+  { id: "k5", round: "SEMI-FINAL 1", stage: "SEMIS", homeTeam: "Real Madrid", awayTeam: "Barcelona", homeScore: 0, awayScore: 0, status: "UPCOMING" }
+];
+
+// 2. Top Scorers & Assists (Field hunda waliin)
+let playerStats = [
+  { id: "p1", name: "Harry Kane", playerName: "Harry Kane", team: "Bayern Munich", teamName: "Bayern Munich", goals: 20, assists: 7, image: "", playerImage: "" },
+  { id: "p2", name: "Erling Haaland", playerName: "Erling Haaland", team: "Man City", teamName: "Man City", goals: 19, assists: 4, image: "", playerImage: "" },
+  { id: "p3", name: "Robert Lewandowski", playerName: "Robert Lewandowski", team: "Barcelona", teamName: "Barcelona", goals: 18, assists: 3, image: "", playerImage: "" },
+  { id: "p4", name: "Kylian Mbappe", playerName: "Kylian Mbappe", team: "Real Madrid", teamName: "Real Madrid", goals: 17, assists: 6, image: "", playerImage: "" },
+  { id: "p5", name: "Mohamed Salah", playerName: "Mohamed Salah", team: "Liverpool", teamName: "Liverpool", goals: 16, assists: 11, image: "", playerImage: "" },
+  { id: "p6", name: "Cole Palmer", playerName: "Cole Palmer", team: "Chelsea", teamName: "Chelsea", goals: 14, assists: 8, image: "", playerImage: "" },
+  { id: "p7", name: "Bukayo Saka", playerName: "Bukayo Saka", team: "Arsenal", teamName: "Arsenal", goals: 12, assists: 13, image: "", playerImage: "" },
+  { id: "p8", name: "Abubeker Nassir", playerName: "Abubeker Nassir", team: "Ethiopian Coffee", teamName: "Ethiopian Coffee", goals: 11, assists: 5, image: "", playerImage: "" }
+];
 
 let ethiopianStandings = [
   { leagueName: "Ethiopian Premier League", rank: 1, teamName: "St. George", teamLogo: "", played: 12, wins: 8, gd: 14, points: 27 },
@@ -178,6 +197,7 @@ async function fetchRealArticles() {
   return (await Promise.all(reqs)).flat();
 }
 
+// Latest News (All field names covered so NewsScreen always renders)
 app.get('/api/news', async (req, res) => {
   try {
     const articles = await fetchRealArticles();
@@ -186,79 +206,80 @@ app.get('/api/news', async (req, res) => {
     for (const art of articles) {
       if (!art.headline || seen.has(art.headline)) continue;
       seen.add(art.headline);
-      apiNews.push({
-        id: "news_" + apiNews.length,
-        title: art.headline,
-        summary: art.description || "",
-        imageUrl: art.images?.[0]?.url || "",
-        date: (art.published || "").slice(0, 10)
-      });
-    }
-    res.json([...customNews, ...apiNews.slice(0, 20)]);
-  } catch (e) {
-    res.json(customNews);
-  }
+      const img = art.images?.[0]?.url || "";
+      const pubDate = (art.published || "").slice(0, 10);
+apiNews.push({
+id: "news_" + apiNews.length,
+title: art.headline,
+headline: art.headline,
+summary: art.description || "",
+content: art.description || "",
+description: art.description || "",
+imageUrl: img,
+image: img,
+date: pubDate,
+publishedAt: pubDate
 });
-
+}
+res.json([...customNews, ...apiNews.slice(0, 20)]);
+} catch (e) {
+res.json(customNews);
+}
+});
+// Transfer Market ONLY (Strictly filtered for transfer/rumor/signing news)
 app.get('/api/transfers', async (req, res) => {
-  try {
-    const articles = await fetchRealArticles();
-    const seen = new Set();
-    const list = [];
-    for (const art of articles) {
-      if (!art.headline || seen.has(art.headline)) continue;
-      const text = (art.headline + " " + (art.description || "")).toLowerCase();
-      if (text.includes("transfer") || text.includes("sign") || text.includes("deal") || text.includes("move") || text.includes("loan") || text.includes("target") || text.includes("bid")) {
-        seen.add(art.headline);
-        list.push({
-          id: "tr_" + list.length,
-          playerName: art.headline,
-          playerImage: art.images?.[0]?.url || "",
-          fromTeam: "Transfer Report",
-          toTeam: "Official News",
-          fee: art.description || "",
-          date: (art.published || "").slice(0, 10)
-        });
-      }
-    }
-    res.json(list.slice(0, 15));
-  } catch (e) {
-    res.json([]);
-  }
+try {
+const articles = await fetchRealArticles();
+const seen = new Set();
+const list = [];
+for (const art of articles) {
+if (!art.headline || seen.has(art.headline)) continue;
+const text = (art.headline + " " + (art.description || "")).toLowerCase();
+if (text.includes("transfer") || text.includes("rumor") || text.includes("rumour") || text.includes("signing") || text.includes("loan") || text.includes("bid")) {
+seen.add(art.headline);
+list.push({
+id: "tr_" + list.length,
+playerName: art.headline,
+playerImage: art.images?.[0]?.url || "",
+fromTeam: "Transfer Watch",
+toTeam: "Official Report",
+fee: art.description || "",
+date: (art.published || "").slice(0, 10)
 });
-
+}
+}
+res.json(list.slice(0, 15));
+} catch (e) {
+res.json([]);
+}
+});
 app.get('/api/knockouts', (req, res) => res.json(knockouts));
 app.get('/api/stats', (req, res) => res.json(playerStats));
-
 app.post('/api/matches', verifyAdmin, (req, res) => {
-  const newMatch = { id: "local_" + Date.now(), isLocal: true, ...req.body };
-  localMatches.unshift(newMatch);
-  res.status(201).json(newMatch);
+const newMatch = { id: "local_" + Date.now(), isLocal: true, ...req.body };
+localMatches.unshift(newMatch);
+res.status(201).json(newMatch);
 });
-
 app.put('/api/matches/:id', verifyAdmin, (req, res) => {
-  const index = localMatches.findIndex(m => m.id === req.params.id);
-  if (index !== -1) {
-    localMatches[index] = { ...localMatches[index], ...req.body };
-    res.json(localMatches[index]);
-  } else {
-    res.status(404).json({ message: "Match not found" });
-  }
+const index = localMatches.findIndex(m => m.id === req.params.id);
+if (index !== -1) {
+localMatches[index] = { ...localMatches[index], ...req.body };
+res.json(localMatches[index]);
+} else {
+res.status(404).json({ message: "Match not found" });
+}
 });
-
 app.delete('/api/matches/:id', verifyAdmin, (req, res) => {
-  localMatches = localMatches.filter(m => m.id !== req.params.id);
-  res.json({ message: "Deleted" });
+localMatches = localMatches.filter(m => m.id !== req.params.id);
+res.json({ message: "Deleted" });
 });
-
 app.post('/api/knockouts', verifyAdmin, (req, res) => {
-  const item = { id: "k_" + Date.now(), ...req.body };
-  knockouts.push(item);
-  res.status(201).json(item);
+const item = { id: "k_" + Date.now(), ...req.body };
+knockouts.push(item);
+res.status(201).json(item);
 });
-
 app.post('/api/stats', verifyAdmin, (req, res) => {
-  const player = { id: "p_" + Date.now(), ...req.body };
+const player = { id: "p_" + Date.now(), ...req.body };
 playerStats.push(player);
 res.status(201).json(player);
 });
@@ -268,7 +289,7 @@ customNews.unshift(item);
 res.status(201).json(item);
 });
 app.get('/', (req, res) => {
-res.send("LiveScoreCup Real Data Server Active!");
+res.send("LiveScoreCup Complete Football Server Active!");
 });
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => console.log("Server running on port " + PORT));
