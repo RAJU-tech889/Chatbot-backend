@@ -68,7 +68,7 @@ let newsList = [
   }
 ];
 
-const API_BASE = "https://" + "https://thesportsdb.com" + "/api/v1/json/123";
+const API_BASE = "https://WWW.thesportsdb.com" + "/api/v1/json/123";
 
 function formatEvent(event, fallbackLeague) {
   const isFinished = event.strStatus === "Match Finished" || event.intHomeScore !== null;
