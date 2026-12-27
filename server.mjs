@@ -67,7 +67,7 @@ const ESPN_LEAGUES = [
 app.get('/api/matches', async (req, res) => {
   try {
     const requests = ESPN_LEAGUES.map(lg =>
-      fetch("https://espn.com" + lg.slug + "/scoreboard")
+      fetch("https://espn.com" + "/apis/site/v2/sports/soccer/" + lg.slug + "/scoreboard")
         .then(r => r.json())
         .then(data => {
           if (!data || !Array.isArray(data.events)) return [];
