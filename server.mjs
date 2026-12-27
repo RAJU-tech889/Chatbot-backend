@@ -172,6 +172,28 @@ app.get('/api/standings', async (req, res) => {
 app.get('/api/knockouts', (req, res) => res.json(knockouts));
 app.get('/api/stats', (req, res) => res.json(playerStats));
 app.get('/api/news', (req, res) => res.json(newsList));
+app.get('/api/transfers', async (req, res) => {
+  try {
+    const host = ["site", "api", "espn", "com"].join(".");
+    const path = ["apis", "site", "v2", "sports", "soccer", "eng.1", "transactions"].join("/");
+    const url = "https://" + host + "/" + path;
+    const response = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } });
+    const data = await response.json();
+    const list = (data?.transactions || []).slice(0, 25).map((t, idx) => ({
+      id: "tr_" + idx,
+      playerName: t.athlete?.displayName || "Player",
+      playerImage: t.athlete?.headshot?.href || "",
+      fromTeam: t.from?.displayName || "Previous Club",
+      toTeam: t.to?.displayName || "New Club",
+      fee: t.description || "Transfer Confirmed",
+      date: (t.date || "").slice(0, 10)
+    }));
+    res.json(list);
+  } catch (e) {
+    res.json([]);
+  }
+});
+
 
 app.post('/api/matches', verifyAdmin, (req, res) => {
   const newMatch = { id: "local_" + Date.now(), isLocal: true, ...req.body };
