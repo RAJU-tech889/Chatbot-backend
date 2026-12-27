@@ -15,47 +15,13 @@ function verifyAdmin(req, res, next) {
   next();
 }
 
-let localMatches = [
-  {
-    id: "local_1",
-    leagueName: "DDU Super Cup",
-    isLocal: true,
-    homeTeam: "Management",
-    awayTeam: "COTM",
-    homeLogo: "",
-    awayLogo: "",
-    homeScore: 0,
-    awayScore: 2,
-    status: "LIVE",
-    timeOrMinute: "68'",
-    venue: "DDU Main Pitch",
-    videoUrl: ""
-  }
-];
+// General Local Data (Duwwaa jalqaba — Admin Panel irraa qofa galchama)
+let localMatches = [];
+let knockouts = [];
+let playerStats = [];
+let newsList = [];
 
-let knockouts = [
-  { id: "k1", round: "QUARTERS", team1: "Management", score1: 4, team2: "Journalism", score2: 1 },
-  { id: "k2", round: "QUARTERS", team1: "COTM", score1: 2, team2: "Civil Eng", score2: 1 },
-  { id: "k3", round: "SEMIS", team1: "Management", score1: 3, team2: "Bio Statistics", score2: 0 },
-  { id: "k4", round: "FINAL", team1: "Management", score1: 0, team2: "COTM", score2: 2 }
-];
-
-let playerStats = [
-  { id: "p1", rank: 1, name: "Babi", team: "Management", position: "MID", goals: 7, assists: 3 },
-  { id: "p2", rank: 2, name: "Yishak B.", team: "Electrical Eng", position: "FWD", goals: 7, assists: 2 }
-];
-
-let newsList = [
-  {
-    id: "n1",
-    title: "DDU Super Cup Final!",
-    body: "Taphni xumuraa Management fi COTM gidduutti sa'aatii 9:00 irratti ni gaggeeffama.",
-    imageUrl: "",
-    date: "Har'a"
-  }
-];
-
-// Liigota Addunyaa Shanan (ESPN API - 100% Bilisa & Yeroo Hunda Hojjata)
+// Liigota Addunyaa Shanan (Premier League, UCL, La Liga, Carabao Cup, Serie A)
 const ESPN_LEAGUES = [
   { slug: "eng.1", name: "Premier League" },
   { slug: "uefa.champions", name: "UEFA Champions League" },
@@ -66,12 +32,13 @@ const ESPN_LEAGUES = [
 
 app.get('/api/matches', async (req, res) => {
   try {
-    const requests = ESPN_LEAGUES.map(lg =>
-      fetch("https://espn.com" + "/apis/site/v2/sports/soccer/" + lg.slug + "/scoreboard")
+    const requests = ESPN_LEAGUES.map(lg => {
+      const apiUrl = "https://espn.com" + lg.slug + "/scoreboard";
+      return fetch(apiUrl, { headers: { "User-Agent": "Mozilla/5.0" } })
         .then(r => r.json())
         .then(data => {
           if (!data || !Array.isArray(data.events)) return [];
-          return data.events.slice(0, 6).map(ev => {
+          return data.events.slice(0, 8).map(ev => {
             const comp = ev.competitions && ev.competitions[0];
             const home = comp && comp.competitors && comp.competitors.find(c => c.homeAway === "home");
             const away = comp && comp.competitors && comp.competitors.find(c => c.homeAway === "away");
@@ -97,8 +64,8 @@ app.get('/api/matches', async (req, res) => {
             };
           });
         })
-        .catch(() => [])
-    );
+        .catch(() => []);
+    });
 
     const results = await Promise.all(requests);
     const worldMatches = results.flat();
@@ -111,8 +78,10 @@ app.get('/api/matches', async (req, res) => {
 app.get('/api/knockouts', (req, res) => res.json(knockouts));
 app.get('/api/stats', (req, res) => res.json(playerStats));
 app.get('/api/news', (req, res) => res.json(newsList));
+
+// Admin Controls (Tapha Naannoo, Knockout, Stats, News Galchuuf)
 app.post('/api/matches', verifyAdmin, (req, res) => {
-  const newMatch = { id: "local_" + Date.now(), ...req.body };
+  const newMatch = { id: "local_" + Date.now(), isLocal: true, ...req.body };
   localMatches.unshift(newMatch);
   res.status(201).json(newMatch);
 });
@@ -137,7 +106,6 @@ app.post('/api/knockouts', verifyAdmin, (req, res) => {
   knockouts.push(item);
   res.status(201).json(item);
 });
-
 app.post('/api/stats', verifyAdmin, (req, res) => {
   const player = { id: "p_" + Date.now(), ...req.body };
   playerStats.push(player);
