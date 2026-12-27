@@ -16,11 +16,11 @@ function verifyAdmin(req, res, next) {
 }
 
 let localMatches = [];
+let streamOverrides = {};
+let tvChannels = [];
 let knockouts = [];
 let playerStats = [];
 let newsList = [];
-let tvChannels = []; // Chaanaalota TV ati yeroo tokko galchitu qabata
-
 
 const ESPN_LEAGUES = [
   { slug: "eng.1", name: "Premier League" },
@@ -38,7 +38,7 @@ function formatMatchTiming(isoDateStr, status, shortDetail) {
   if (!isoDateStr) return shortDetail || "TBD";
   try {
     const startObj = new Date(isoDateStr);
-    const endObj = new Date(startObj.getTime() + 115 * 60000); // +1h 55m (Taphni yeroo itti xumuramu)
+    const endObj = new Date(startObj.getTime() + 115 * 60000);
     const optsTime = { timeZone: "Africa/Addis_Ababa", hour: "2-digit", minute: "2-digit", hour12: true };
     const optsDate = { timeZone: "Africa/Addis_Ababa", day: "2-digit", month: "short" };
 
@@ -57,19 +57,6 @@ function formatMatchTiming(isoDateStr, status, shortDetail) {
     return shortDetail || "TBD";
   }
 }
-app.get('/api/channels', (req, res) => res.json(tvChannels));
-
-app.post('/api/channels', verifyAdmin, (req, res) => {
-  const ch = { id: "ch_" + Date.now(), ...req.body };
-  tvChannels.push(ch);
-  res.status(201).json(ch);
-});
-
-app.delete('/api/channels/:id', verifyAdmin, (req, res) => {
-  tvChannels = tvChannels.filter(c => c.id !== req.params.id);
-  res.json({ message: "Channel deleted" });
-});
-
 
 app.get('/api/matches', async (req, res) => {
   try {
@@ -91,11 +78,12 @@ app.get('/api/matches', async (req, res) => {
             if (state === "in") status = "LIVE";
             else if (state === "post") status = "FT";
 
+            const matchId = "world_" + ev.id;
             const detail = (ev.status && ev.status.type && ev.status.type.shortDetail) || "TBD";
             const timingText = formatMatchTiming(ev.date, status, detail);
 
             return {
-              id: "world_" + ev.id,
+              id: matchId,
               leagueName: lg.name,
               isLocal: false,
               homeTeam: (home && home.team && home.team.shortDisplayName) || "Home",
@@ -107,7 +95,7 @@ app.get('/api/matches', async (req, res) => {
               status: status,
               timeOrMinute: timingText,
               venue: (comp && comp.venue && comp.venue.fullName) || "",
-              videoUrl: ""
+              videoUrl: streamOverrides[matchId] || ""
             };
           });
         })
@@ -126,6 +114,19 @@ app.get('/api/matches', async (req, res) => {
   } catch (error) {
     res.json(localMatches);
   }
+});
+
+app.get('/api/channels', (req, res) => res.json(tvChannels));
+
+app.post('/api/channels', verifyAdmin, (req, res) => {
+  const ch = { id: "ch_" + Date.now(), ...req.body };
+  tvChannels.push(ch);
+  res.status(201).json(ch);
+});
+
+app.delete('/api/channels/:id', verifyAdmin, (req, res) => {
+  tvChannels = tvChannels.filter(c => c.id !== req.params.id);
+  res.json({ message: "Channel deleted" });
 });
 
 app.get('/api/standings', async (req, res) => {
@@ -179,7 +180,12 @@ app.post('/api/matches', verifyAdmin, (req, res) => {
 });
 
 app.put('/api/matches/:id', verifyAdmin, (req, res) => {
-  const index = localMatches.findIndex(m => m.id === req.params.id);
+  const matchId = req.params.id;
+  if (matchId.startsWith("world_")) {
+    streamOverrides[matchId] = req.body.videoUrl || "";
+    return res.json({ id: matchId, videoUrl: streamOverrides[matchId] });
+  }
+  const index = localMatches.findIndex(m => m.id === matchId);
   if (index !== -1) {
     localMatches[index] = { ...localMatches[index], ...req.body };
     res.json(localMatches[index]);
@@ -189,7 +195,12 @@ app.put('/api/matches/:id', verifyAdmin, (req, res) => {
 });
 
 app.delete('/api/matches/:id', verifyAdmin, (req, res) => {
-  localMatches = localMatches.filter(m => m.id !== req.params.id);
+  const matchId = req.params.id;
+  if (matchId.startsWith("world_")) {
+    delete streamOverrides[matchId];
+    return res.json({ message: "Stream removed" });
+  }
+  localMatches = localMatches.filter(m => m.id !== matchId);
   res.json({ message: "Deleted" });
 });
 
@@ -212,7 +223,7 @@ app.post('/api/news', verifyAdmin, (req, res) => {
 });
 
 app.get('/', (req, res) => {
-  res.send("LiveScoreCup ESPN Live Server Active!");
+  res.send("LiveScoreCup Live Stream & Score Server Active!");
 });
 
 const PORT = process.env.PORT || 3000;
