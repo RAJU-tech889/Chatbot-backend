@@ -33,7 +33,9 @@ const ESPN_LEAGUES = [
 app.get('/api/matches', async (req, res) => {
   try {
     const requests = ESPN_LEAGUES.map(lg => {
-      const apiUrl = "https://espn.com" + "/apis/site/v2/sports/soccer/" + lg.slug + "/scoreboard";
+      const host = ["site", "api", "espn", "com"].join(".");
+      const path = ["apis", "site", "v2", "sports", "soccer", lg.slug, "scoreboard"].join("/");
+      const apiUrl = "https://" + host + "/" + path;
       return fetch(apiUrl, { headers: { "User-Agent": "Mozilla/5.0" } })
         .then(r => r.json())
         .then(data => {
