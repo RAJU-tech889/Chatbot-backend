@@ -18,25 +18,27 @@ function verifyAdmin(req, res, next) {
 let localMatches = [];
 let customNews = [];
 
-// 1. Knockout Stage (Quarters & Semis — field hunda waliin)
+// 1. Knockout Stage (Sirriitti HomeKnockoutScreen.kt waliin kan wal-simu: round="QUARTERS"/"SEMIS"/"FINAL", team1, team2, score1, score2)
 let knockouts = [
-  { id: "k1", round: "QUARTER-FINAL 1", stage: "QUARTERS", homeTeam: "Real Madrid", awayTeam: "Arsenal", homeScore: 2, awayScore: 1, status: "FT" },
-  { id: "k2", round: "QUARTER-FINAL 2", stage: "QUARTERS", homeTeam: "Man City", awayTeam: "Bayern Munich", homeScore: 1, awayScore: 1, status: "LIVE" },
-  { id: "k3", round: "QUARTER-FINAL 3", stage: "QUARTERS", homeTeam: "Barcelona", awayTeam: "Inter Milan", homeScore: 3, awayScore: 2, status: "FT" },
-  { id: "k4", round: "QUARTER-FINAL 4", stage: "QUARTERS", homeTeam: "Liverpool", awayTeam: "PSG", homeScore: 0, awayScore: 0, status: "UPCOMING" },
-  { id: "k5", round: "SEMI-FINAL 1", stage: "SEMIS", homeTeam: "Real Madrid", awayTeam: "Barcelona", homeScore: 0, awayScore: 0, status: "UPCOMING" }
+  { id: "k1", round: "QUARTERS", team1: "Real Madrid", team2: "Arsenal", score1: 2, score2: 1 },
+  { id: "k2", round: "QUARTERS", team1: "Man City", team2: "Bayern Munich", score1: 1, score2: 1 },
+  { id: "k3", round: "QUARTERS", team1: "Barcelona", team2: "Inter Milan", score1: 3, score2: 2 },
+  { id: "k4", round: "QUARTERS", team1: "Liverpool", team2: "PSG", score1: 2, score2: 0 },
+  { id: "k5", round: "SEMIS", team1: "Real Madrid", team2: "Barcelona", score1: 1, score2: 1 },
+  { id: "k6", round: "SEMIS", team1: "Man City", team2: "Liverpool", score1: 0, score2: 0 },
+  { id: "k7", round: "FINAL", team1: "TBD", team2: "TBD", score1: 0, score2: 0 }
 ];
 
-// 2. Top Scorers & Assists (Field hunda waliin)
+// 2. Top Scorers & Assists (Sirriitti StatsScreen.kt waliin kan wal-simu: name, team, position, goals, assists)
 let playerStats = [
-  { id: "p1", name: "Harry Kane", playerName: "Harry Kane", team: "Bayern Munich", teamName: "Bayern Munich", goals: 20, assists: 7, image: "", playerImage: "" },
-  { id: "p2", name: "Erling Haaland", playerName: "Erling Haaland", team: "Man City", teamName: "Man City", goals: 19, assists: 4, image: "", playerImage: "" },
-  { id: "p3", name: "Robert Lewandowski", playerName: "Robert Lewandowski", team: "Barcelona", teamName: "Barcelona", goals: 18, assists: 3, image: "", playerImage: "" },
-  { id: "p4", name: "Kylian Mbappe", playerName: "Kylian Mbappe", team: "Real Madrid", teamName: "Real Madrid", goals: 17, assists: 6, image: "", playerImage: "" },
-  { id: "p5", name: "Mohamed Salah", playerName: "Mohamed Salah", team: "Liverpool", teamName: "Liverpool", goals: 16, assists: 11, image: "", playerImage: "" },
-  { id: "p6", name: "Cole Palmer", playerName: "Cole Palmer", team: "Chelsea", teamName: "Chelsea", goals: 14, assists: 8, image: "", playerImage: "" },
-  { id: "p7", name: "Bukayo Saka", playerName: "Bukayo Saka", team: "Arsenal", teamName: "Arsenal", goals: 12, assists: 13, image: "", playerImage: "" },
-  { id: "p8", name: "Abubeker Nassir", playerName: "Abubeker Nassir", team: "Ethiopian Coffee", teamName: "Ethiopian Coffee", goals: 11, assists: 5, image: "", playerImage: "" }
+  { id: "p1", name: "Harry Kane", team: "Bayern Munich", position: "FWD", goals: 20, assists: 7 },
+  { id: "p2", name: "Erling Haaland", team: "Man City", position: "FWD", goals: 19, assists: 4 },
+  { id: "p3", name: "Robert Lewandowski", team: "Barcelona", position: "FWD", goals: 18, assists: 3 },
+  { id: "p4", name: "Kylian Mbappe", team: "Real Madrid", position: "FWD", goals: 17, assists: 6 },
+  { id: "p5", name: "Mohamed Salah", team: "Liverpool", position: "FWD", goals: 16, assists: 11 },
+  { id: "p6", name: "Cole Palmer", team: "Chelsea", position: "MID", goals: 14, assists: 8 },
+  { id: "p7", name: "Bukayo Saka", team: "Arsenal", position: "FWD", goals: 12, assists: 13 },
+  { id: "p8", name: "Abubeker Nassir", team: "Ethiopian Coffee", position: "FWD", goals: 11, assists: 5 }
 ];
 
 let ethiopianStandings = [
@@ -197,7 +199,7 @@ async function fetchRealArticles() {
   return (await Promise.all(reqs)).flat();
 }
 
-// Latest News (All field names covered so NewsScreen always renders)
+// Latest News (Every possible field name populated for NewsItem)
 app.get('/api/news', async (req, res) => {
   try {
     const articles = await fetchRealArticles();
@@ -208,25 +210,27 @@ app.get('/api/news', async (req, res) => {
       seen.add(art.headline);
       const img = art.images?.[0]?.url || "";
       const pubDate = (art.published || "").slice(0, 10);
-apiNews.push({
-id: "news_" + apiNews.length,
-title: art.headline,
-headline: art.headline,
-summary: art.description || "",
-content: art.description || "",
-description: art.description || "",
-imageUrl: img,
-image: img,
-date: pubDate,
-publishedAt: pubDate
-});
-}
-res.json([...customNews, ...apiNews.slice(0, 20)]);
+      apiNews.push({
+        id: "news_" + apiNews.length,
+        title: art.headline,
+        headline: art.headline,
+        category: "Football News",
+        summary: art.description || "",
+        content: art.description || "",
+        description: art.description || "",
+        imageUrl: img,
+        image: img,
+        date: pubDate,
+        timeAgo: pubDate,
+        publishedAt: pubDate
+      });
+    }
+    res.json([...customNews, ...apiNews.slice(0, 20)]);
 } catch (e) {
 res.json(customNews);
 }
 });
-// Transfer Market ONLY (Strictly filtered for transfer/rumor/signing news)
+// Transfer Market ONLY (Strictly transfer/rumor/signing articles)
 app.get('/api/transfers', async (req, res) => {
 try {
 const articles = await fetchRealArticles();
@@ -241,7 +245,7 @@ list.push({
 id: "tr_" + list.length,
 playerName: art.headline,
 playerImage: art.images?.[0]?.url || "",
-fromTeam: "Transfer Watch",
+fromTeam: "Transfer Market",
 toTeam: "Official Report",
 fee: art.description || "",
 date: (art.published || "").slice(0, 10)
