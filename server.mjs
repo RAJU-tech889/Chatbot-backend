@@ -20,40 +20,30 @@ let knockouts = [];
 let playerStats = [];
 let newsList = [];
 
-// Liigota Kubbaa Miilaa Addunyaa Hedduu (Akka yeroo hunda taphni Live & Today argamuuf)
 const ESPN_LEAGUES = [
   { slug: "eng.1", name: "Premier League" },
+  { slug: "sco.1", name: "Scottish Premiership" },
   { slug: "uefa.champions", name: "UEFA Champions League" },
   { slug: "esp.1", name: "La Liga" },
   { slug: "ita.1", name: "Serie A" },
   { slug: "ger.1", name: "Bundesliga" },
   { slug: "fra.1", name: "Ligue 1" },
-  { slug: "sco.1", name: "Scottish Premiership" },
   { slug: "eng.league_cup", name: "Carabao Cup" },
   { slug: "fifa.worldq.caf", name: "CAF / Africa" }
 ];
 
-function getTodayTomorrowRange() {
-  const today = new Date();
-  const tomorrow = new Date();
-  tomorrow.setDate(today.getDate() + 1);
-  const fmt = d => d.toISOString().slice(0, 10).replace(/-/g, "");
-  return fmt(today) + "-" + fmt(tomorrow);
-}
-
 app.get('/api/matches', async (req, res) => {
   try {
-    const dateRange = getTodayTomorrowRange();
     const requests = ESPN_LEAGUES.map(lg => {
       const host = ["site", "api", "espn", "com"].join(".");
       const path = ["apis", "site", "v2", "sports", "soccer", lg.slug, "scoreboard"].join("/");
-      const apiUrl = "https://" + host + "/" + path + "?dates=" + dateRange;
+      const apiUrl = "https://" + host + "/" + path;
 
       return fetch(apiUrl, { headers: { "User-Agent": "Mozilla/5.0" } })
         .then(r => r.json())
         .then(data => {
           if (!data || !Array.isArray(data.events)) return [];
-          return data.events.map(ev => {
+          return data.events.slice(0, 6).map(ev => {
             const comp = ev.competitions && ev.competitions[0];
             const home = comp && comp.competitors && comp.competitors.find(c => c.homeAway === "home");
             const away = comp && comp.competitors && comp.competitors.find(c => c.homeAway === "away");
@@ -85,8 +75,10 @@ app.get('/api/matches', async (req, res) => {
     const results = await Promise.all(requests);
     const worldMatches = results.flat();
 
-    // Taphoota LIVE dursa fiduuf tartiiba sirreessi
-    worldMatches.sort((a, b) => (a.status === "LIVE" ? -1 : b.status === "LIVE" ? 1 : 0));
+    worldMatches.sort((a, b) => {
+      const order = { "LIVE": 0, "UPCOMING": 1, "FT": 2 };
+      return (order[a.status] ?? 3) - (order[b.status] ?? 3);
+    });
 
     res.json([...localMatches, ...worldMatches]);
   } catch (error) {
@@ -103,6 +95,7 @@ app.post('/api/matches', verifyAdmin, (req, res) => {
   localMatches.unshift(newMatch);
   res.status(201).json(newMatch);
 });
+
 app.put('/api/matches/:id', verifyAdmin, (req, res) => {
   const index = localMatches.findIndex(m => m.id === req.params.id);
   if (index !== -1) {
