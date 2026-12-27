@@ -218,25 +218,29 @@ res.json(customNews);
 }
 });
 app.get('/api/transfers', async (req, res) => {
-try {
-const host = ["site", "api", "espn", "com"].join(".");
-const path = ["apis", "site", "v2", "sports", "soccer", "eng.1", "transactions"].join("/");
-const url = "https://" + host + "/" + path;
-const response = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } });
-const data = await response.json();
-const list = (data?.transactions || []).slice(0, 20).map((t, idx) => ({
-id: "tr_" + idx,
-playerName: t.athlete?.displayName || "Player",
-playerImage: t.athlete?.headshot?.href || "",
-fromTeam: t.from?.displayName || "Previous Club",
-toTeam: t.to?.displayName || "New Club",
-fee: t.description || "Transfer Confirmed",
-date: (t.date || "").slice(0, 10)
-}));
-res.json(list.length > 0 ? list : DEFAULT_TRANSFERS);
-} catch (e) {
-res.json(DEFAULT_TRANSFERS);
-}
+  try {
+    const host = ["site", "api", "espn", "com"].join(".");
+    const path = ["apis", "site", "v2", "sports", "soccer", "eng.1", "news"].join("/");
+    const url = "https://" + host + "/" + path;
+    const response = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } });
+    const data = await response.json();
+    const articles = (data?.articles || []).filter(art => {
+      const text = ((art.headline  "") + " " + (art.description  "")).toLowerCase();
+      return text.includes("transfer")  text.includes("sign")  text.includes("deal")  text.includes("move")  text.includes("loan") || text.includes("target");
+    });
+    const list = articles.slice(0, 15).map((art, idx) => ({
+      id: "tr_" + idx,
+      playerName: art.headline || "Transfer Update",
+      playerImage: art.images?.[0]?.url || "",
+      fromTeam: "Transfer News",
+      toTeam: "Official Report",
+      fee: art.description || "",
+      date: (art.published || "").slice(0, 10)
+    }));
+    res.json(list);
+  } catch (e) {
+    res.json([]);
+  }
 });
 app.get('/api/knockouts', (req, res) => res.json(knockouts));
 app.get('/api/stats', (req, res) => res.json(playerStats));
