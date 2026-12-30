@@ -17,39 +17,10 @@ function verifyAdmin(req, res, next) {
 
 let localMatches = [];
 let customNews = [];
-
-let knockouts = [
-  { id: "k1", round: "QUARTERS", team1: "Real Madrid", team2: "Arsenal", score1: 2, score2: 1 },
-  { id: "k2", round: "QUARTERS", team1: "Man City", team2: "Bayern Munich", score1: 1, score2: 1 },
-  { id: "k3", round: "QUARTERS", team1: "Barcelona", team2: "Inter Milan", score1: 3, score2: 2 },
-  { id: "k4", round: "QUARTERS", team1: "Liverpool", team2: "PSG", score1: 2, score2: 0 },
-  { id: "k5", round: "SEMIS", team1: "Real Madrid", team2: "Barcelona", score1: 1, score2: 1 },
-  { id: "k6", round: "SEMIS", team1: "Man City", team2: "Liverpool", score1: 0, score2: 0 },
-  { id: "k7", round: "FINAL", team1: "TBD", team2: "TBD", score1: 0, score2: 0 }
-];
-
-let playerStats = [
-  { id: "p1", name: "Harry Kane", team: "Bayern Munich", position: "FWD", goals: 20, assists: 7 },
-  { id: "p2", name: "Erling Haaland", team: "Man City", position: "FWD", goals: 19, assists: 4 },
-  { id: "p3", name: "Robert Lewandowski", team: "Barcelona", position: "FWD", goals: 18, assists: 3 },
-  { id: "p4", name: "Kylian Mbappe", team: "Real Madrid", position: "FWD", goals: 17, assists: 6 },
-  { id: "p5", name: "Mohamed Salah", team: "Liverpool", position: "FWD", goals: 16, assists: 11 },
-  { id: "p6", name: "Cole Palmer", team: "Chelsea", position: "MID", goals: 14, assists: 8 },
-  { id: "p7", name: "Bukayo Saka", team: "Arsenal", position: "FWD", goals: 12, assists: 13 },
-  { id: "p8", name: "Abubeker Nassir", team: "Ethiopian Coffee", position: "FWD", goals: 11, assists: 5 }
-];
-
-let ethiopianStandings = [
-  { leagueName: "Ethiopian Premier League", rank: 1, teamName: "St. George", teamLogo: "", played: 12, wins: 8, gd: 14, points: 27 },
-  { leagueName: "Ethiopian Premier League", rank: 2, teamName: "Fasil Kenema", teamLogo: "", played: 12, wins: 7, gd: 10, points: 24 },
-  { leagueName: "Ethiopian Premier League", rank: 3, teamName: "Dire Dawa City", teamLogo: "", played: 12, wins: 6, gd: 7, points: 22 },
-  { leagueName: "Ethiopian Premier League", rank: 4, teamName: "Ethiopian Coffee", teamLogo: "", played: 12, wins: 6, gd: 5, points: 21 },
-  { leagueName: "Ethiopian Premier League", rank: 5, teamName: "Adama City", teamLogo: "", played: 12, wins: 5, gd: 3, points: 18 }
-];
+let knockouts = [];
 
 const ESPN_LEAGUES = [
   { slug: "eng.1", name: "Premier League" },
-  { slug: "eng.2", name: "EFL Championship" },
   { slug: "uefa.champions", name: "UEFA Champions League" },
   { slug: "esp.1", name: "La Liga" },
   { slug: "ita.1", name: "Serie A" },
@@ -62,66 +33,59 @@ function formatMatchTiming(isoDateStr, status, shortDetail) {
   if (!isoDateStr) return shortDetail || "TBD";
   try {
     const startObj = new Date(isoDateStr);
-    const endObj = new Date(startObj.getTime() + 115 * 60000);
     const optsTime = { timeZone: "Africa/Addis_Ababa", hour: "2-digit", minute: "2-digit", hour12: true };
     const optsDate = { timeZone: "Africa/Addis_Ababa", day: "2-digit", month: "short" };
-
     const startTime = startObj.toLocaleTimeString("en-US", optsTime);
-    const endTime = endObj.toLocaleTimeString("en-US", optsTime);
     const matchDate = startObj.toLocaleDateString("en-GB", optsDate);
 
-    if (status === "LIVE") return "LIVE (" + shortDetail + ") • Kickoff " + startTime;
-    if (status === "FT") return "FT • " + matchDate + " (" + endTime + ")";
+    if (status === "LIVE") return "LIVE (" + shortDetail + ")";
+    if (status === "FT") return "FT • " + matchDate;
     return startTime + " EAT • " + matchDate;
   } catch (e) {
     return shortDetail || "TBD";
   }
 }
 
+// 1. REAL-TIME MATCHES (With Real Goals, Cards & Event IDs)
 app.get('/api/matches', async (req, res) => {
   try {
     const requests = ESPN_LEAGUES.map(lg => {
-      const host = ["site", "api", "espn", "com"].join(".");
-      const path = ["apis", "site", "v2", "sports", "soccer", lg.slug, "scoreboard"].join("/");
-      const apiUrl = "https://" + host + "/" + path;
-
-      return fetch(apiUrl, { headers: { "User-Agent": "Mozilla/5.0" } })
+      const url = `https://espn.com{lg.slug}/scoreboard`;
+      return fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } })
         .then(r => r.json())
         .then(data => {
           if (!data || !Array.isArray(data.events)) return [];
-          return data.events.slice(0, 8).map(ev => {
-            const comp = ev.competitions && ev.competitions[0];
-            const home = comp && comp.competitors && comp.competitors.find(c => c.homeAway === "home");
-            const away = comp && comp.competitors && comp.competitors.find(c => c.homeAway === "away");
-            const state = ev.status && ev.status.type && ev.status.type.state;
+          return data.events.map(ev => {
+            const comp = ev.competitions?.[0];
+            const home = comp?.competitors?.find(c => c.homeAway === "home");
+            const away = comp?.competitors?.find(c => c.homeAway === "away");
+            const state = ev.status?.type?.state;
             let status = "UPCOMING";
             if (state === "in") status = "LIVE";
             else if (state === "post") status = "FT";
 
-            const details = (comp && comp.details) || [];
+            const details = comp?.details || [];
             const eventsSummary = details.map(d => {
               const min = d.clock?.displayValue || "";
-              const player = d.athletesInvolved?.[0]?.displayName || "Goal";
+              const player = d.athletesInvolved?.[0]?.displayName || "Event";
               const icon = d.redCard ? "🟥" : d.yellowCard ? "🟨" : "⚽";
               return `${icon} ${min} ${player}`;
             }).join("\n");
 
-            const detail = (ev.status && ev.status.type && ev.status.type.shortDetail) || "TBD";
-            const timingText = formatMatchTiming(ev.date, status, detail);
-
+            const detail = ev.status?.type?.shortDetail || "TBD";
             return {
-              id: "world_" + ev.id,
+              id: `${lg.slug}_${ev.id}`,
               leagueName: lg.name,
               isLocal: false,
-              homeTeam: (home && home.team && home.team.shortDisplayName) || "Home",
-              awayTeam: (away && away.team && away.team.shortDisplayName) || "Away",
-              homeLogo: (home && home.team && home.team.logo) || "",
-              awayLogo: (away && away.team && away.team.logo) || "",
-              homeScore: home && home.score ? parseInt(home.score) : 0,
-              awayScore: away && away.score ? parseInt(away.score) : 0,
+              homeTeam: home?.team?.shortDisplayName || "Home",
+              awayTeam: away?.team?.shortDisplayName || "Away",
+              homeLogo: home?.team?.logo || "",
+              awayLogo: away?.team?.logo || "",
+              homeScore: home?.score ? parseInt(home.score) : 0,
+              awayScore: away?.score ? parseInt(away.score) : 0,
               status: status,
-              timeOrMinute: timingText,
-              venue: (comp && comp.venue && comp.venue.fullName) || "",
+              timeOrMinute: formatMatchTiming(ev.date, status, detail),
+              venue: comp?.venue?.fullName || "",
               videoUrl: eventsSummary
             };
           });
@@ -129,20 +93,48 @@ app.get('/api/matches', async (req, res) => {
         .catch(() => []);
     });
 
-    const results = await Promise.all(requests);
-    const worldMatches = results.flat();
-
+    const worldMatches = (await Promise.all(requests)).flat();
     worldMatches.sort((a, b) => {
       const order = { "LIVE": 0, "UPCOMING": 1, "FT": 2 };
       return (order[a.status] ?? 3) - (order[b.status] ?? 3);
     });
-
     res.json([...localMatches, ...worldMatches]);
   } catch (error) {
     res.json(localMatches);
   }
 });
 
+// 2. REAL MATCH DETAILS (Real Lineups + Real Possession/Shots Stats)
+app.get('/api/match-detail/:slug/:eventId', async (req, res) => {
+  try {
+    const { slug, eventId } = req.params;
+    const url = `https://espn.com{slug}/summary?event=${eventId}`;
+    const response = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } });
+    const data = await response.json();
+
+    const rosters = (data.rosters || []).map(r => ({
+      team: r.team?.displayName || "",
+      formation: r.formation || "",
+      starters: (r.roster || []).filter(p => p.starter).map(p => ({
+        number: p.jersey || "",
+        name: p.athlete?.displayName || "",
+        position: p.position?.abbreviation || ""
+      }))
+    }));
+
+    const boxTeams = data.boxscore?.teams || [];
+    const stats = boxTeams.map(t => ({
+      team: t.team?.displayName || "",
+      statistics: (t.statistics || []).map(s => ({ label: s.label, value: s.displayValue }))
+    }));
+
+    res.json({ rosters, stats });
+  } catch (e) {
+    res.json({ rosters: [], stats: [] });
+  }
+});
+
+// 3. REAL STANDINGS (100% Live Tables)
 app.get('/api/standings', async (req, res) => {
   const leagues = [
     { slug: "eng.1", name: "Premier League" },
@@ -153,9 +145,7 @@ app.get('/api/standings', async (req, res) => {
   ];
   try {
     const requests = leagues.map(lg => {
-      const host = ["site", "api", "espn", "com"].join(".");
-      const path = ["apis", "v2", "sports", "soccer", lg.slug, "standings"].join("/");
-      const url = "https://" + host + "/" + path;
+      const url = `https://espn.com{lg.slug}/standings`;
       return fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } })
         .then(r => r.json())
         .then(data => {
@@ -176,23 +166,21 @@ app.get('/api/standings', async (req, res) => {
         })
         .catch(() => []);
     });
-    const allStandings = (await Promise.all(requests)).flat();
-    res.json([...ethiopianStandings, ...allStandings]);
+    res.json((await Promise.all(requests)).flat());
   } catch (e) {
-    res.json(ethiopianStandings);
+    res.json([]);
   }
 });
 
+// 4. REAL LATEST NEWS (Matches NewsItem: id, title, body, imageUrl, date)
 async function fetchRealArticles() {
-  const slugs = ["eng.1", "esp.1", "uefa.champions"];
-  const host = ["site", "api", "espn", "com"].join(".");
-  const reqs = slugs.map(slug => {
-    const url = `https://${host}/apis/site/v2/sports/soccer/${slug}/news`;
-    return fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } })
+  const slugs = ["eng.1", "uefa.champions", "esp.1", "ita.1"];
+  const reqs = slugs.map(slug =>
+    fetch(`https://espn.com{slug}/news`, { headers: { "User-Agent": "Mozilla/5.0" } })
       .then(r => r.json())
       .then(d => d?.articles || [])
-      .catch(() => []);
-  });
+      .catch(() => [])
+  );
   return (await Promise.all(reqs)).flat();
 }
 
@@ -204,29 +192,21 @@ app.get('/api/news', async (req, res) => {
     for (const art of articles) {
       if (!art.headline || seen.has(art.headline)) continue;
       seen.add(art.headline);
-      const img = art.images?.[0]?.url || "";
-      const pubDate = (art.published || "").slice(0, 10);
       apiNews.push({
         id: "news_" + apiNews.length,
         title: art.headline,
-        headline: art.headline,
-        category: "Football News",
-        summary: art.description || "",
-        content: art.description || "",
-        description: art.description || "",
-        imageUrl: img,
-        image: img,
-        date: pubDate,
-        timeAgo: pubDate,
-        publishedAt: pubDate
+        body: art.description || art.headline,
+        imageUrl: art.images?.[0]?.url || "",
+        date: (art.published || "").slice(0, 10)
       });
     }
-    res.json([...customNews, ...apiNews.slice(0, 20)]);
+    res.json([...customNews, ...apiNews.slice(0, 25)]);
   } catch (e) {
     res.json(customNews);
   }
 });
 
+// 5. REAL TRANSFERS
 app.get('/api/transfers', async (req, res) => {
   try {
     const articles = await fetchRealArticles();
@@ -235,26 +215,70 @@ app.get('/api/transfers', async (req, res) => {
     for (const art of articles) {
       if (!art.headline || seen.has(art.headline)) continue;
       const text = (art.headline + " " + (art.description || "")).toLowerCase();
-if (text.includes("transfer") || text.includes("rumor") || text.includes("rumour") || text.includes("signing") || text.includes("loan") || text.includes("bid")) {
-seen.add(art.headline);
-list.push({
-id: "tr_" + list.length,
-playerName: art.headline,
-playerImage: art.images?.[0]?.url || "",
-fromTeam: "Transfer Market",
-toTeam: "Official Report",
-fee: art.description || "",
-date: (art.published || "").slice(0, 10)
+      if (text.includes("transfer") || text.includes("rumor") || text.includes("rumour") || text.includes("signing") || text.includes("loan") || text.includes("bid")) {
+        seen.add(art.headline);
+        list.push({
+          id: "tr_" + list.length,
+          playerName: art.headline,
+          playerImage: art.images?.[0]?.url || "",
+          fromTeam: "Transfer Report",
+          toTeam: "Official News",
+          fee: art.description || "",
+          date: (art.published || "").slice(0, 10)
+        });
+      }
+    }
+    res.json(list.slice(0, 15));
+  } catch (e) {
+    res.json([]);
+  }
 });
-}
-}
-res.json(list.slice(0, 15));
-} catch (e) {
-res.json([]);
+
+// 6. REAL TOP SCORERS & ASSISTS (From ESPN Leaders API)
+app.get('/api/stats', async (req, res) => {
+  try {
+    const url = "https://espn.com";
+    const response = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } });
+    const data = await response.json();
+    const categories = data?.leaders || [];
+    const goalsCat = categories.find(c => c.name === "goals")?.leaders || [];
+    const assistsCat = categories.find(c => c.name === "assists")?.leaders || [];
+
+    const playerMap = new Map();
+    goalsCat.forEach((item, idx) => {
+      const name = item.athlete?.displayName || "Player";
+      playerMap.set(name, {
+        id: "g_" + idx,
+        name,
+        team: item.team?.shortDisplayName || "Premier League",
+        position: item.athlete?.position?.abbreviation || "FWD",
+        goals: Math.round(item.value || 0),
+        assists: 0
+      });
+    });
+
+    assistsCat.forEach((item, idx) => {
+      const name = item.athlete?.displayName || "Player";
+      if (playerMap.has(name)) {
+        playerMap.get(name).assists = Math.round(item.value || 0);
+      } else {
+        playerMap.set(name, {
+          id: "a_" + idx,
+          name,
+          team: item.team?.shortDisplayName || "Premier League",
+          position: item.athlete?.position?.abbreviation || "MID",
+          goals: 0,
+          assists: Math.round(item.value || 0)
+        });
+      }
+    });
+
+    res.json(Array.from(playerMap.values()));
+  } catch (e) {
+    res.json([]);
 }
 });
 app.get('/api/knockouts', (req, res) => res.json(knockouts));
-app.get('/api/stats', (req, res) => res.json(playerStats));
 app.post('/api/matches', verifyAdmin, (req, res) => {
 const newMatch = { id: "local_" + Date.now(), isLocal: true, ...req.body };
 localMatches.unshift(newMatch);
@@ -278,18 +302,11 @@ const item = { id: "k_" + Date.now(), ...req.body };
 knockouts.push(item);
 res.status(201).json(item);
 });
-app.post('/api/stats', verifyAdmin, (req, res) => {
-const player = { id: "p_" + Date.now(), ...req.body };
-playerStats.push(player);
-res.status(201).json(player);
-});
 app.post('/api/news', verifyAdmin, (req, res) => {
 const item = { id: "n_" + Date.now(), ...req.body };
 customNews.unshift(item);
 res.status(201).json(item);
 });
-app.get('/', (req, res) => {
-res.send("LiveScoreCup Official Server Active!");
-});
+app.get('/', (req, res) => res.send("LiveScoreCup 100% Real-Time Football API Active!"));
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => console.log("Server running on port " + PORT));
