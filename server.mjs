@@ -52,10 +52,10 @@ function getWeekDateRange() {
   return `${fmt(past)}-${fmt(future)}`;
 }
 
-function buildEspnUrl(endpoint) {
-  const domain = ["site", "api", "espn", "com"].join(".");
-  const path = ["apis", "site", "v2", "sports", "soccer"].join("/");
-  return `https://${domain}/${path}/${endpoint}`;
+function espnApi(endpoint) {
+  const host = ["site", "api", "espn", "com"].join(".");
+  const base = ["apis", "site", "v2", "sports", "soccer"].join("/");
+  return `https://${host}/${base}/${endpoint}`;
 }
 
 function formatMatchTiming(isoDateStr, status, shortDetail) {
@@ -78,7 +78,7 @@ app.get('/api/matches', async (req, res) => {
   const range = getWeekDateRange();
   try {
     const requests = ESPN_LEAGUES.map(lg =>
-      fetch(buildEspnUrl(`${lg.slug}/scoreboard?dates=${range}`), { headers: { "User-Agent": "Mozilla/5.0" } })
+      fetch(espnApi(`${lg.slug}/scoreboard?dates=${range}`), { headers: { "User-Agent": "Mozilla/5.0" } })
         .then(r => r.json())
         .then(data => {
           if (!data || !Array.isArray(data.events)) return [];
@@ -140,7 +140,7 @@ app.get('/api/standings', async (req, res) => {
   ];
   try {
     const requests = leagues.map(lg =>
-      fetch(buildEspnUrl(`${lg.slug}/standings`), { headers: { "User-Agent": "Mozilla/5.0" } })
+      fetch(espnApi(`${lg.slug}/standings`), { headers: { "User-Agent": "Mozilla/5.0" } })
         .then(r => r.json())
         .then(data => {
           const entries = data?.children?.[0]?.standings?.entries || [];
@@ -169,7 +169,7 @@ app.get('/api/standings', async (req, res) => {
 async function fetchRealArticles() {
   const slugs = ["eng.1", "uefa.champions", "esp.1", "ita.1"];
   const reqs = slugs.map(slug =>
-    fetch(buildEspnUrl(`${slug}/news`), { headers: { "User-Agent": "Mozilla/5.0" } })
+    fetch(espnApi(`${slug}/news`), { headers: { "User-Agent": "Mozilla/5.0" } })
       .then(r => r.json())
       .then(d => d?.articles || [])
       .catch(() => [])
@@ -228,7 +228,7 @@ app.get('/api/transfers', async (req, res) => {
 
 app.get('/api/stats', async (req, res) => {
   try {
-    const response = await fetch(buildEspnUrl("eng.1/leaders"), { headers: { "User-Agent": "Mozilla/5.0" } });
+    const response = await fetch(espnApi("eng.1/leaders"), { headers: { "User-Agent": "Mozilla/5.0" } });
     const data = await response.json();
     const categories = data?.leaders || [];
     const goalsCat = categories.find(c => c.name === "goals")?.leaders || [];
@@ -253,7 +253,8 @@ app.get('/api/stats', async (req, res) => {
         playerMap.get(name).assists = Math.round(item.value || 0);
       } else {
         playerMap.set(name, {
-name,
+          id: "a_" + idx,
+          name,
 team: item.team?.shortDisplayName || "Premier League",
 position: item.athlete?.position?.abbreviation || "MID",
 goals: 0,
@@ -303,4 +304,4 @@ res.status(201).json(item);
 });
 app.get('/', (req, res) => res.send("LiveScoreCup Official Real-Time Server Active!"));
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log("Server running on port " + PORT))
+app.listen(PORT, () => console.log("Server running on port " + PORT));
