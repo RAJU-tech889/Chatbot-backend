@@ -18,7 +18,6 @@ function verifyAdmin(req, res, next) {
 let localMatches = [];
 let customNews = [];
 
-// 1. Knockout Stage (Sirriitti HomeKnockoutScreen.kt waliin kan wal-simu: round="QUARTERS"/"SEMIS"/"FINAL", team1, team2, score1, score2)
 let knockouts = [
   { id: "k1", round: "QUARTERS", team1: "Real Madrid", team2: "Arsenal", score1: 2, score2: 1 },
   { id: "k2", round: "QUARTERS", team1: "Man City", team2: "Bayern Munich", score1: 1, score2: 1 },
@@ -29,7 +28,6 @@ let knockouts = [
   { id: "k7", round: "FINAL", team1: "TBD", team2: "TBD", score1: 0, score2: 0 }
 ];
 
-// 2. Top Scorers & Assists (Sirriitti StatsScreen.kt waliin kan wal-simu: name, team, position, goals, assists)
 let playerStats = [
   { id: "p1", name: "Harry Kane", team: "Bayern Munich", position: "FWD", goals: 20, assists: 7 },
   { id: "p2", name: "Erling Haaland", team: "Man City", position: "FWD", goals: 19, assists: 4 },
@@ -51,13 +49,12 @@ let ethiopianStandings = [
 
 const ESPN_LEAGUES = [
   { slug: "eng.1", name: "Premier League" },
-  { slug: "sco.1", name: "Scottish Premiership" },
+  { slug: "eng.2", name: "EFL Championship" },
   { slug: "uefa.champions", name: "UEFA Champions League" },
   { slug: "esp.1", name: "La Liga" },
   { slug: "ita.1", name: "Serie A" },
   { slug: "ger.1", name: "Bundesliga" },
   { slug: "fra.1", name: "Ligue 1" },
-  { slug: "eng.league_cup", name: "Carabao Cup" },
   { slug: "fifa.worldq.caf", name: "CAF / Africa" }
 ];
 
@@ -73,9 +70,9 @@ function formatMatchTiming(isoDateStr, status, shortDetail) {
     const endTime = endObj.toLocaleTimeString("en-US", optsTime);
     const matchDate = startObj.toLocaleDateString("en-GB", optsDate);
 
-    if (status === "LIVE") return "LIVE (" + shortDetail + ") • Ends ~" + endTime;
-    if (status === "FT") return "FT • Ended " + endTime + " (" + matchDate + ")";
-    return startTime + " - " + endTime + " • " + matchDate;
+    if (status === "LIVE") return "LIVE (" + shortDetail + ") • Kickoff " + startTime;
+    if (status === "FT") return "FT • " + matchDate + " (" + endTime + ")";
+    return startTime + " EAT • " + matchDate;
   } catch (e) {
     return shortDetail || "TBD";
   }
@@ -92,7 +89,7 @@ app.get('/api/matches', async (req, res) => {
         .then(r => r.json())
         .then(data => {
           if (!data || !Array.isArray(data.events)) return [];
-          return data.events.slice(0, 6).map(ev => {
+          return data.events.slice(0, 8).map(ev => {
             const comp = ev.competitions && ev.competitions[0];
             const home = comp && comp.competitors && comp.competitors.find(c => c.homeAway === "home");
             const away = comp && comp.competitors && comp.competitors.find(c => c.homeAway === "away");
@@ -199,7 +196,6 @@ async function fetchRealArticles() {
   return (await Promise.all(reqs)).flat();
 }
 
-// Latest News (Every possible field name populated for NewsItem)
 app.get('/api/news', async (req, res) => {
   try {
     const articles = await fetchRealArticles();
@@ -226,19 +222,19 @@ app.get('/api/news', async (req, res) => {
       });
     }
     res.json([...customNews, ...apiNews.slice(0, 20)]);
-} catch (e) {
-res.json(customNews);
-}
+  } catch (e) {
+    res.json(customNews);
+  }
 });
-// Transfer Market ONLY (Strictly transfer/rumor/signing articles)
+
 app.get('/api/transfers', async (req, res) => {
-try {
-const articles = await fetchRealArticles();
-const seen = new Set();
-const list = [];
-for (const art of articles) {
-if (!art.headline || seen.has(art.headline)) continue;
-const text = (art.headline + " " + (art.description || "")).toLowerCase();
+  try {
+    const articles = await fetchRealArticles();
+    const seen = new Set();
+    const list = [];
+    for (const art of articles) {
+      if (!art.headline || seen.has(art.headline)) continue;
+      const text = (art.headline + " " + (art.description || "")).toLowerCase();
 if (text.includes("transfer") || text.includes("rumor") || text.includes("rumour") || text.includes("signing") || text.includes("loan") || text.includes("bid")) {
 seen.add(art.headline);
 list.push({
@@ -293,7 +289,7 @@ customNews.unshift(item);
 res.status(201).json(item);
 });
 app.get('/', (req, res) => {
-res.send("LiveScoreCup Complete Football Server Active!");
+res.send("LiveScoreCup Official Server Active!");
 });
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => console.log("Server running on port " + PORT));
