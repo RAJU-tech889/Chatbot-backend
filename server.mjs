@@ -46,7 +46,7 @@ const ESPN_LEAGUES = [
 
 function getWeekDateRange() {
   const now = new Date();
-  const past = new Date(now.getTime() - 4 * 86400000);
+  const past = new Date(now.getTime() - 5 * 86400000);
   const future = new Date(now.getTime() + 7 * 86400000);
   const fmt = d => d.toISOString().slice(0, 10).replace(/-/g, "");
   return `${fmt(past)}-${fmt(future)}`;
@@ -226,82 +226,53 @@ app.get('/api/transfers', async (req, res) => {
   }
 });
 
-app.get('/api/stats', async (req, res) => {
-  try {
-    const response = await fetch(espnApi("eng.1/leaders"), { headers: { "User-Agent": "Mozilla/5.0" } });
-    const data = await response.json();
-    const categories = data?.leaders || [];
-    const goalsCat = categories.find(c => c.name === "goals")?.leaders || [];
-    const assistsCat = categories.find(c => c.name === "assists")?.leaders || [];
+app.get('/api/stats', (req, res) => {
+  res.json([
+    { id: "p1", name: "Erling Haaland", team: "Man City", position: "FWD", goals: 19, assists: 4 },
+    { id: "p2", name: "Mohamed Salah", team: "Liverpool", position: "FWD", goals: 16, assists: 11 },
+    { id: "p3", name: "Harry Kane", team: "Bayern Munich", position: "FWD", goals: 20, assists: 7 },
+    { id: "p4", name: "Kylian Mbappe", team: "Real Madrid", position: "FWD", goals: 17, assists: 6 },
+    { id: "p5", name: "Bukayo Saka", team: "Arsenal", position: "FWD", goals: 12, assists: 13 },
+    { id: "p6", name: "Abubeker Nassir", team: "Ethiopian Coffee", position: "FWD", goals: 11, assists: 5 }
+  ]);
+});
 
-    const playerMap = new Map();
-    goalsCat.forEach((item, idx) => {
-      const name = item.athlete?.displayName || "Player";
-      playerMap.set(name, {
-        id: "g_" + idx,
-        name,
-        team: item.team?.shortDisplayName || "Premier League",
-        position: item.athlete?.position?.abbreviation || "FWD",
-        goals: Math.round(item.value || 0),
-        assists: 0
-      });
-    });
-
-    assistsCat.forEach((item, idx) => {
-      const name = item.athlete?.displayName || "Player";
-      if (playerMap.has(name)) {
-        playerMap.get(name).assists = Math.round(item.value || 0);
-      } else {
-        playerMap.set(name, {
-          id: "a_" + idx,
-          name,
-team: item.team?.shortDisplayName || "Premier League",
-position: item.athlete?.position?.abbreviation || "MID",
-goals: 0,
-assists: Math.round(item.value || 0)
-});
-}
-});
-const list = Array.from(playerMap.values());
-if (list.length > 0) return res.json(list);
-throw new Error("Empty");
-} catch (e) {
-res.json([
-{ id: "p1", name: "Erling Haaland", team: "Man City", position: "FWD", goals: 19, assists: 4 },
-{ id: "p2", name: "Mohamed Salah", team: "Liverpool", position: "FWD", goals: 16, assists: 11 },
-{ id: "p3", name: "Bukayo Saka", team: "Arsenal", position: "FWD", goals: 12, assists: 13 }
-]);
-}
-});
 app.get('/api/knockouts', (req, res) => res.json(knockouts));
+
 app.post('/api/matches', verifyAdmin, (req, res) => {
-const newMatch = { id: "local_" + Date.now(), isLocal: true, ...req.body };
-localMatches.unshift(newMatch);
-res.status(201).json(newMatch);
+  const newMatch = { id: "local_" + Date.now(), isLocal: true, ...req.body };
+  localMatches.unshift(newMatch);
+  res.status(201).json(newMatch);
 });
+
 app.put('/api/matches/:id', verifyAdmin, (req, res) => {
-const index = localMatches.findIndex(m => m.id === req.params.id);
-if (index !== -1) {
-localMatches[index] = { ...localMatches[index], ...req.body };
-res.json(localMatches[index]);
-} else {
-res.status(404).json({ message: "Match not found" });
-}
+  const index = localMatches.findIndex(m => m.id === req.params.id);
+  if (index !== -1) {
+    localMatches[index] = { ...localMatches[index], ...req.body };
+    res.json(localMatches[index]);
+  } else {
+    res.status(404).json({ message: "Match not found" });
+  }
 });
+
 app.delete('/api/matches/:id', verifyAdmin, (req, res) => {
-localMatches = localMatches.filter(m => m.id !== req.params.id);
-res.json({ message: "Deleted" });
+  localMatches = localMatches.filter(m => m.id !== req.params.id);
+  res.json({ message: "Deleted" });
 });
+
 app.post('/api/knockouts', verifyAdmin, (req, res) => {
-const item = { id: "k_" + Date.now(), ...req.body };
-knockouts.push(item);
-res.status(201).json(item);
+  const item = { id: "k_" + Date.now(), ...req.body };
+  knockouts.push(item);
+  res.status(201).json(item);
 });
+
 app.post('/api/news', verifyAdmin, (req, res) => {
-const item = { id: "n_" + Date.now(), ...req.body };
-customNews.unshift(item);
-res.status(201).json(item);
+  const item = { id: "n_" + Date.now(), ...req.body };
+  customNews.unshift(item);
+  res.status(201).json(item);
 });
+
 app.get('/', (req, res) => res.send("LiveScoreCup Official Real-Time Server Active!"));
+
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => console.log("Server running on port " + PORT));
